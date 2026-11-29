@@ -295,6 +295,7 @@ struct SectionLabel: View {
         Text(text.uppercased())
             .font(BBFont.label)
             .tracking(BBFont.labelTracking)
-            .foregroundStyle(BB.textTertiary)
+            // A system style keeps its contrast on glass. A fixed color can match the glass.
+            .foregroundStyle(.secondary)
     }
 }

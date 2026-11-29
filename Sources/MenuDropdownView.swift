@@ -43,7 +43,7 @@ struct MenuDropdownView: View {
             if store.recents.isEmpty {
                 Text("Links you open will show up here.")
                     .font(BBFont.rowSub)
-                    .foregroundStyle(BB.textTertiary)
+                    .foregroundStyle(.secondary)
                     .padding(EdgeInsets(top: 3, leading: 10, bottom: 8, trailing: 10))
             } else {
                 ForEach(store.recents.prefix(3)) { recent in
@@ -152,7 +152,7 @@ private struct MenuRow: View {
                     if let subtitle {
                         Text(subtitle)
                             .font(BBFont.caption)
-                            .foregroundStyle(hovered ? Color.white.opacity(0.82) : BB.textTertiary)
+                            .foregroundStyle(hovered ? Color.white.opacity(0.82) : Color.secondary)
                             .lineLimit(1)
                     }
                 }
@@ -160,7 +160,7 @@ private struct MenuRow: View {
                 if let shortcut {
                     Text(shortcut)
                         .font(BBFont.rowSub)
-                        .foregroundStyle(hovered ? Color.white.opacity(0.8) : BB.textTertiary)
+                        .foregroundStyle(hovered ? Color.white.opacity(0.8) : Color.secondary)
                 }
             }
             .padding(.horizontal, 10)
