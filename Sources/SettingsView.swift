@@ -2,15 +2,15 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
-/// BrowBro Settings: default-browser status with restore, Chrome-profile
-/// access, the picker catalog (reorder + show/hide), and behavior toggles.
+/// BrowBro Settings: default-browser status with restore, browser-profile
+/// access (Chrome, Brave, …), the picker catalog (reorder + show/hide), and behavior toggles.
 struct SettingsView: View {
     @State private var catalog = TargetCatalog.shared
     #if SPARKLE
     @State private var updater = UpdaterController.shared
     #endif
     @State private var isDefault = DefaultBrowser.isBrowBro
-    @State private var chromeAccess = false
+    @State private var profileAccess: Set<String> = []   // bundle ids with readable Local State
     @State private var working = false
 
     @AppStorage(Preferences.rememberLastKey) private var rememberLast = false
@@ -30,8 +30,8 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: BB.padPanel) {
                     defaultBrowserGroup
-                    if ChromeAccess.isChromeInstalled {
-                        chromeGroup
+                    ForEach(ChromeAccess.installedBrowsers, id: \.bundleID) { browser in
+                        profilesGroup(browser)
                     }
                     catalogGroup
                     privateWindowsGroup
@@ -71,7 +71,7 @@ struct SettingsView: View {
     private func refresh() {
         catalog.refresh()
         isDefault = DefaultBrowser.isBrowBro
-        chromeAccess = ChromeAccess.canReadLocalState()
+        profileAccess = Set(ChromeAccess.installedBrowsers.filter(ChromeAccess.canReadLocalState).map(\.bundleID))
         launchAtLogin = LoginItem.isEnabled
         // Keep the "open plain clicks in" choice pointing at a real target:
         // seed it on first run, and heal it if the saved browser vanished.
@@ -121,34 +121,35 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: Chrome profiles
+    // MARK: Browser profiles
 
-    private var chromeGroup: some View {
-        SettingsGroup(title: "Chrome profiles") {
+    private func profilesGroup(_ browser: ChromiumBrowser) -> some View {
+        let access = profileAccess.contains(browser.bundleID)
+        return SettingsGroup(title: "\(browser.label) profiles") {
             SettingsRow(
                 leading: {
-                    Image(systemName: chromeAccess ? "checkmark.shield" : "shield")
+                    Image(systemName: access ? "checkmark.shield" : "shield")
                         .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(chromeAccess ? BB.success : BB.iconSecondary)
+                        .foregroundStyle(access ? BB.success : BB.iconSecondary)
                 },
-                label: chromeAccess ? "Access granted" : "Grant access to Chrome profiles",
-                description: chromeAccess
-                    ? "BrowBro reads your Chrome profiles to route links per profile."
-                    : "BrowBro needs to read Chrome's data folder to list your profiles.",
+                label: access ? "Access granted" : "Grant access to \(browser.label) profiles",
+                description: access
+                    ? "BrowBro reads your \(browser.label) profiles to route links per profile."
+                    : "BrowBro needs to read \(browser.label)'s data folder to list your profiles.",
                 trailing: {
-                    if chromeAccess {
-                        Button("Re-grant…") { grantChrome() }
+                    if access {
+                        Button("Re-grant…") { grant(browser) }
                             .buttonStyle(BBButtonStyle(variant: .ghost, size: .sm))
                     } else {
-                        Button("Grant access…") { grantChrome() }
+                        Button("Grant access…") { grant(browser) }
                             .buttonStyle(BBButtonStyle(variant: .primary, size: .sm))
                     }
                 })
         }
     }
 
-    private func grantChrome() {
-        _ = ChromeAccess.requestAccess()
+    private func grant(_ browser: ChromiumBrowser) {
+        _ = ChromeAccess.requestAccess(browser)
         refresh()
     }
 
@@ -286,13 +287,22 @@ struct SettingsView: View {
     private var defaultTargetPicker: some View {
         Picker("", selection: $defaultTargetID) {
             ForEach(catalog.all) { target in
-                Text(target.name).tag(target.id)
+                Text(menuLabel(target)).tag(target.id)
             }
         }
         .labelsHidden()
         .pickerStyle(.menu)
         .tint(BB.accent)
         .fixedSize()
+    }
+
+    /// The menu shows names only. A non-Chrome profile adds its browser, so
+    /// "Work" in Chrome and "Work" in Brave stay apart.
+    private func menuLabel(_ target: LaunchTarget) -> String {
+        guard case .chromeProfile = target.kind, target.bundleID != ChromiumBrowser.chrome.bundleID,
+              let browser = ChromiumBrowser.all.first(where: { $0.bundleID == target.bundleID })
+        else { return target.name }
+        return "\(target.name) (\(browser.label))"
     }
 
     // MARK: Updates
@@ -574,6 +584,8 @@ private struct CatalogRow: View {
             return "Private window"
         }
         if case .chromeProfile = target.kind {
+            // Profiles of other browsers carry the browser name in the subtitle.
+            guard target.bundleID == ChromiumBrowser.chrome.bundleID else { return target.subtitle ?? "Profile" }
             return target.subtitle.map { "Chrome · \($0)" } ?? "Chrome profile"
         }
         return "Web browser"

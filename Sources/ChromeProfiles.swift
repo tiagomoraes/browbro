@@ -9,18 +9,55 @@ struct ChromeProfile: Identifiable, Hashable {
     var id: String { directory }
 }
 
-/// Reads Chrome's `Local State` JSON and returns its profiles.
-/// (Same structure verified against the real file; JSONSerialization keeps us
-/// resilient to Chrome's large, frequently-changing schema.)
-@MainActor
-enum ChromeProfiles {
-    static var localStateURL: URL {
-        // Routed through ChromeAccess so a sandboxed build reads via the
-        // security-scoped bookmark, not the container home.
-        ChromeAccess.chromeSupportFolder.appendingPathComponent("Local State")
+/// A Chromium browser that keeps its profiles in `Local State` and opens one
+/// with `--profile-directory`.
+struct ChromiumBrowser: Hashable {
+    let bundleID: String
+    let label: String         // short name for the UI: "Chrome"
+    let dataPath: String      // data folder, relative to ~/Library/Application Support
+
+    static let chrome = ChromiumBrowser(bundleID: "com.google.Chrome", label: "Chrome",
+                                        dataPath: "Google/Chrome")
+    static let brave = ChromiumBrowser(bundleID: "com.brave.Browser", label: "Brave",
+                                       dataPath: "BraveSoftware/Brave-Browser")
+    static let edge = ChromiumBrowser(bundleID: "com.microsoft.edgemac", label: "Edge",
+                                      dataPath: "Microsoft Edge")
+    static let vivaldi = ChromiumBrowser(bundleID: "com.vivaldi.Vivaldi", label: "Vivaldi",
+                                         dataPath: "Vivaldi")
+    static let all = [chrome, brave, edge, vivaldi]
+
+    /// The user's real home directory, even when this process is sandboxed.
+    /// `FileManager.homeDirectoryForCurrentUser` / `$HOME` point at the container.
+    static var realHome: URL {
+        if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
+            return URL(fileURLWithPath: String(cString: dir), isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
     }
 
-    static func load() -> [ChromeProfile] {
+    /// The data folder in the real home. In the sandbox, read it through
+    /// `ChromeAccess.localStateURL(_:)`, which uses the granted bookmark.
+    var dataFolder: URL {
+        Self.realHome
+            .appendingPathComponent("Library/Application Support", isDirectory: true)
+            .appendingPathComponent(dataPath, isDirectory: true)
+    }
+
+    var localStateURL: URL { dataFolder.appendingPathComponent("Local State") }
+
+    /// The picker row's second line. Chrome shows the email only; other
+    /// browsers name themselves, so equal profile names stay apart.
+    func subtitle(for profile: ChromeProfile) -> String? {
+        self == .chrome ? profile.email
+            : ([label] + [profile.email].compactMap { $0 }).joined(separator: " · ")
+    }
+}
+
+/// Reads a Chromium browser's `Local State` JSON and returns its profiles.
+/// (Same structure verified against the real file; JSONSerialization keeps us
+/// resilient to Chrome's large, frequently-changing schema.)
+enum ChromeProfiles {
+    static func load(from localStateURL: URL) -> [ChromeProfile] {
         guard
             let data = try? Data(contentsOf: localStateURL),
             let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

@@ -33,8 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Re-establish sandbox access to Chrome's profile folder from the
-        // persisted security-scoped bookmark (no-op until the user has granted
+        // Re-establish sandbox access to each browser's profile folder from the
+        // persisted security-scoped bookmarks (no-op until the user has granted
         // it, and no-op outside the sandbox where TCC + the real-home path work).
         ChromeAccess.restorePersistedAccess()
 
