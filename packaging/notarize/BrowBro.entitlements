@@ -8,5 +8,8 @@
     needs a special entitlement. Add keys here only if a future feature does
     (e.g. com.apple.security.automation.apple-events to script another app).
   -->
+  <!-- "Only on the current display" scripts browser windows (Apple Events). -->
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
 </dict>
 </plist>

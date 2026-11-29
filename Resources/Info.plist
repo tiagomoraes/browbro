@@ -45,6 +45,10 @@
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 
+	<!-- Shown in the Automation prompt ("Only on the current display"). -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>BrowBro opens a link in a browser window on the display you are using, so macOS does not switch desktops.</string>
+
 	<!-- Menu-bar-only accessory app: no Dock icon, no main window (Decision: LSUIElement). -->
 	<key>LSUIElement</key>
 	<true/>
