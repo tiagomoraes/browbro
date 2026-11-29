@@ -55,6 +55,12 @@ targets:
     templates: [BrowBroApp]
     dependencies:
       - package: Sparkle
+      # Native messaging host for the browser extension in extension/.
+      # Direct build only: the sandboxed BrowBroMAS build cannot register it.
+      - target: browbro-link-host
+        embed: true
+        copy:
+          destination: executables
     settings:
       base:
         INFOPLIST_FILE: Resources/Info.plist
@@ -96,6 +102,11 @@ targets:
         # deliberately has no development identity — see .github/workflows/app-store.yml.
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: "Apple Development"
+  browbro-link-host:
+    type: tool
+    platform: macOS
+    sources:
+      - LinkHost
 schemes:
   BrowBro:
     build:
