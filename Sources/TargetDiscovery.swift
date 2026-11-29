@@ -1,6 +1,6 @@
 import AppKit
 
-/// Discovers the set of launch targets: installed browsers + Chrome profiles.
+/// Discovers the set of launch targets: installed browsers + Chromium browser profiles.
 enum TargetDiscovery {
     private static let probe = URL(string: "https://example.com")!
 
@@ -21,15 +21,18 @@ enum TargetDiscovery {
         return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    /// Chrome profiles as targets, when Chrome is installed and its data is readable.
-    /// (Reading Local State is gated by macOS TCC; returns [] until access is granted.)
+    /// Profiles of each installed Chromium browser whose data is readable.
+    /// (Reading Local State is gated by macOS TCC; a browser adds none until access is granted.)
     @MainActor
     static func chromeProfiles() -> [LaunchTarget] {
-        guard let chrome = BrowserLauncher.chromeAppURL() else { return [] }
-        return ChromeProfiles.load().map { p in
-            LaunchTarget(id: "chrome:\(p.directory)", name: p.name, subtitle: p.email,
-                         appURL: chrome, bundleID: "com.google.Chrome",
-                         kind: .chromeProfile(directory: p.directory), colorARGB: p.colorARGB)
+        ChromiumBrowser.all.flatMap { browser -> [LaunchTarget] in
+            guard let app = BrowserLauncher.appURL(of: browser) else { return [] }
+            return ChromeProfiles.load(from: ChromeAccess.localStateURL(browser)).map { p in
+                // "chrome:<dir>" keeps the saved Chrome ids valid.
+                LaunchTarget(id: "\(browser.label.lowercased()):\(p.directory)", name: p.name,
+                             subtitle: browser.subtitle(for: p), appURL: app, bundleID: browser.bundleID,
+                             kind: .chromeProfile(directory: p.directory), colorARGB: p.colorARGB)
+            }
         }
     }
 
