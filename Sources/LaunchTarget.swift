@@ -19,3 +19,19 @@ struct LaunchTarget: Identifiable, Hashable {
 
     var isPrivate: Bool { privateFlag != nil }
 }
+
+extension LaunchTarget {
+    /// The name for a menu that shows names only. When another target has the
+    /// same name, the browser app name follows: "Work (Brave Browser)". When the
+    /// other target is in the same browser, the profile folder follows too:
+    /// "Work (Google Chrome, Profile 2)".
+    func menuName(among targets: [LaunchTarget]) -> String {
+        let twins = targets.filter { $0.id != id && $0.name == name }
+        guard !twins.isEmpty else { return name }
+        var detail = appURL.deletingPathExtension().lastPathComponent
+        if case .chromeProfile(let directory) = kind, twins.contains(where: { $0.appURL == appURL }) {
+            detail += ", \(directory)"
+        }
+        return "\(name) (\(detail))"
+    }
+}
