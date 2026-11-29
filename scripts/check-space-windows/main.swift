@@ -1,0 +1,100 @@
+// Self-check for Sources/SpaceWindows.swift and Sources/BrowserScript.swift. Run: scripts/check-space-windows.sh
+import AppKit
+
+func window(_ id: CGWindowID, pid: pid_t, layer: Int = 0, x: CGFloat = 0,
+            size: CGSize = CGSize(width: 1200, height: 800)) -> [String: Any] {
+    [kCGWindowNumber as String: NSNumber(value: id),
+     kCGWindowOwnerPID as String: NSNumber(value: pid),
+     kCGWindowLayer as String: NSNumber(value: layer),
+     kCGWindowBounds as String: CGRect(origin: CGPoint(x: x, y: 0), size: size).dictionaryRepresentation]
+}
+
+var failures = 0
+func check(_ name: String, _ all: [[String: Any]], onScreen: [[String: Any]],
+           pids: Set<pid_t> = [10], display: CGRect? = nil, prefer: CGRect? = nil,
+           expect: SpaceWindows.Plan) {
+    let got = SpaceWindows.plan(all: all, onScreen: onScreen, pids: pids, display: display, prefer: prefer)
+    print(got == expect ? "ok  " : "FAIL", name, got == expect ? "" : "(got \(got))")
+    if got != expect { failures += 1 }
+}
+func rect(_ w: [String: Any]) -> CGRect { SpaceWindows.bounds(w)! }
+
+// Display A spans x 0..<1920, display B x 1920..<3840.
+let displayA = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+let here = window(1, pid: 10), away = window(2, pid: 10)
+let onB = window(7, pid: 10, x: 2000)
+
+check("no browser window, any display", [window(9, pid: 99)], onScreen: [], expect: .asIs)
+check("no browser window, this display", [window(9, pid: 99)], onScreen: [], display: displayA, expect: .newWindow)
+check("front window visible", [here, away], onScreen: [here], expect: .asIs)
+check("front window hidden, one visible", [away, here], onScreen: [here], expect: .raise(rect(here)))
+check("only hidden windows", [away], onScreen: [], expect: .newWindow)
+let strip = window(3, pid: 10, size: CGSize(width: 1920, height: 30))
+check("helper strip in front is skipped", [strip, away], onScreen: [strip], expect: .newWindow)
+let pip = window(4, pid: 10, layer: 3)
+check("picture-in-picture in front is skipped", [pip, away], onScreen: [pip], expect: .newWindow)
+check("other app's window in front is skipped", [window(5, pid: 99), here], onScreen: [here], expect: .asIs)
+let second = window(6, pid: 11)
+check("second instance's front window counts", [second, here], onScreen: [here],
+      pids: [10, 11], expect: .raise(rect(here)))
+check("visible on display B, any display", [onB, away], onScreen: [onB], expect: .asIs)
+check("visible on display B only, this display", [onB, away], onScreen: [onB], display: displayA, expect: .newWindow)
+check("visible on both, front on B, this display", [onB, here], onScreen: [onB, here], display: displayA,
+      expect: .raise(rect(here)))
+check("front visible on this display", [here, onB], onScreen: [here, onB], display: displayA, expect: .asIs)
+
+// Any display, but prefer a window on the active display (A).
+check("prefer A: front on B, one on A", [onB, here], onScreen: [onB, here], prefer: displayA,
+      expect: .raiseOrAsIs(rect(here)))
+check("prefer A: front on B, none on A", [onB, away], onScreen: [onB], prefer: displayA, expect: .asIs)
+// The browser may open links in another window (another profile, a web app): name the one on A.
+check("prefer A: front on A", [here, onB], onScreen: [here, onB], prefer: displayA,
+      expect: .raiseOrAsIs(rect(here)))
+check("prefer A: front on A, twin bounds on a hidden Space", [here, away], onScreen: [here], prefer: displayA,
+      expect: .asIs)
+check("prefer A, this display: front on A", [here, onB], onScreen: [here, onB], display: displayA,
+      prefer: displayA, expect: .raiseOrAsIs(rect(here)))
+let hereBack = window(8, pid: 10, x: 100)
+check("prefer A: two on A, frontmost wins", [onB, here, hereBack], onScreen: [onB, here, hereBack],
+      prefer: displayA, expect: .raiseOrAsIs(rect(here)))
+check("prefer A: front hidden, B before A", [away, onB, here], onScreen: [onB, here], prefer: displayA,
+      expect: .raise(rect(here)))
+check("prefer A: Chrome App shim (own PID) on A is skipped", [onB, window(9, pid: 30)],
+      onScreen: [onB, window(9, pid: 30)], prefer: displayA, expect: .asIs)
+check("prefer A, this display: as before", [onB, here], onScreen: [onB, here], display: displayA,
+      prefer: displayA, expect: .raise(rect(here)))
+
+// The bounds the script matches.
+func expectMatch(_ name: String, _ plan: SpaceWindows.Plan, _ want: CGRect?) {
+    print(plan.match == want ? "ok  " : "FAIL", name)
+    if plan.match != want { failures += 1 }
+}
+expectMatch("match of raise", .raise(rect(here)), rect(here))
+expectMatch("match of raiseOrAsIs", .raiseOrAsIs(rect(onB)), rect(onB))
+expectMatch("no match for asIs", .asIs, nil)
+expectMatch("no match for newWindow", .newWindow, nil)
+
+// AppleScript source.
+func expectSource(_ name: String, _ ok: Bool) {
+    print(ok ? "ok  " : "FAIL", name)
+    if !ok { failures += 1 }
+}
+let evil = URL(string: "https://example.com/a%22b")!
+// URL never holds a raw quote or backslash; check the literal stays one string.
+let quoted = BrowserScript.source(url: evil, bundleID: "com.brave.Browser",
+                                  family: .chromium, match: nil, display: displayA)
+expectSource("link is one string literal", quoted.contains("{URL:\"https://example.com/a%22b\"}"))
+let matched = BrowserScript.source(url: evil, bundleID: "com.apple.Safari", family: .safari,
+                                   match: rect(here), display: displayA)
+expectSource("match bounds as {left, top, right, bottom}", matched.contains("is {0, 0, 1200, 800}"))
+expectSource("new window fills the display", matched.contains("set bounds of w to {0, 0, 1920, 1080}"))
+expectSource("no match, no matching loop", !quoted.contains("repeat with w"))
+expectSource("Safari makes a document", matched.contains("make new document"))
+
+// Real window list: print, do not assert (the windows on this Mac vary).
+print("live active display frame =", SpaceWindows.activeDisplayFrame().map { "\($0)" } ?? "nil")
+for id in ["com.google.Chrome", "com.brave.Browser", "com.apple.Safari", "org.mozilla.firefox"] {
+    print("live", id, "plan =", SpaceWindows.plan(bundleID: id, display: nil,
+                                                  prefer: SpaceWindows.activeDisplayFrame()))
+}
+exit(failures == 0 ? 0 : 1)

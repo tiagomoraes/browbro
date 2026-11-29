@@ -19,6 +19,11 @@ struct SettingsView: View {
     @AppStorage(Preferences.triggerModifierKey) private var triggerModifier: TriggerModifier = .option
     @AppStorage(Preferences.defaultTargetKey) private var defaultTargetID = ""
     @AppStorage(Preferences.privateWindowsEnabledKey) private var privateWindowsEnabled = false
+    @AppStorage(Preferences.openInCurrentSpaceKey) private var openInCurrentSpace = true
+    @AppStorage(Preferences.currentDisplayOnlyKey) private var currentDisplayOnly = false
+    @State private var automationHint = false
+    /// Counts switch changes, so a late Automation answer cannot undo a newer one.
+    @State private var automationRequest = 0
     @State private var launchAtLogin = false
 
     @State private var draggingID: String?
@@ -267,6 +272,38 @@ struct SettingsView: View {
                 trailing: { BBSwitch(isOn: $skipSingle) })
             BBDivider().padding(.leading, 12)
             SettingsRow(
+                label: "Open the link on a currently visible Space",
+                description: Self.visibleSpaceDescription,
+                trailing: { BBSwitch(isOn: $openInCurrentSpace) })
+            #if !APPSTORE
+            BBDivider().padding(.leading, 12)
+            SettingsRow(
+                label: "Only on the current display",
+                description: "Use the display of the frontmost window. Asks to control your browsers. Works with Chromium-based browsers (Chrome, Edge, Brave, \u{2026}) and Safari. Firefox opens a new window as before.",
+                trailing: {
+                    BBSwitch(isOn: Binding(
+                        get: { currentDisplayOnly },
+                        set: { newValue in
+                            currentDisplayOnly = newValue
+                            automationHint = false
+                            automationRequest += 1
+                            if newValue { askForAutomation() }
+                        }))
+                    .disabled(!openInCurrentSpace)
+                })
+            .opacity(openInCurrentSpace ? 1 : 0.5)
+            if automationHint {
+                SettingsRow(
+                    label: "Allow BrowBro to control your browsers",
+                    description: "In Automation, then turn \u{201C}Only on the current display\u{201D} on again.",
+                    trailing: {
+                        Button("Open System Settings") { NSWorkspace.shared.open(BrowserScript.settingsURL) }
+                            .buttonStyle(BBButtonStyle(variant: .secondary, size: .sm))
+                    })
+            }
+            #endif
+            BBDivider().padding(.leading, 12)
+            SettingsRow(
                 label: "Launch at login",
                 description: "Keep BrowBro ready so the picker is instant.",
                 trailing: {
@@ -280,6 +317,37 @@ struct SettingsView: View {
         }
         .animation(BBMotion.easeOut(BBMotion.panel), value: requireModifier)
     }
+
+    #if !APPSTORE
+    /// Asks for Automation for each shown, running, scriptable browser. If every
+    /// one is refused and no shown scriptable browser is stopped, turns "Only on
+    /// the current display" off and shows the hint.
+    /// A browser that is not running is asked on its first link.
+    private func askForAutomation() {
+        let scriptable = Set(catalog.visible.map(\.bundleID)).filter { BrowserScript.family(of: $0) != nil }
+        let running = scriptable.filter { !SpaceWindows.pids(of: $0).isEmpty }
+        guard !running.isEmpty else { return }
+        let anyStopped = running.count < scriptable.count
+        let request = automationRequest
+        DispatchQueue.global(qos: .userInitiated).async {
+            // A consent prompt blocks; stop asking when the switch changed meanwhile.
+            let granted = running.map {
+                DispatchQueue.main.sync { request == automationRequest } && BrowserScript.mayControl($0, ask: true)
+            }.contains(true)
+            DispatchQueue.main.async {
+                guard request == automationRequest else { return }
+                currentDisplayOnly = granted || anyStopped
+                automationHint = !(granted || anyStopped)
+            }
+        }
+    }
+    #endif
+
+    #if APPSTORE
+    private static let visibleSpaceDescription = "Use a browser window you can see, or open a new one, so macOS does not switch desktops."
+    #else
+    private static let visibleSpaceDescription = "Use a browser window you can see, or open a new one, so macOS does not switch desktops. Prefers a window on the current display; asks once to control each browser."
+    #endif
 
     /// Native popup to choose which browser a plain click opens in (modifier
     /// mode). Lists the whole catalog so a hidden target can still be the default.
