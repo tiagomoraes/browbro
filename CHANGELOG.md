@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   persists via a security-scoped bookmark; profile / private-window launches go
   through `NSWorkspace` instead of `Process()`. Direct DMG + Homebrew + Sparkle
   builds are unchanged. See [docs/MAS.md](docs/MAS.md).
+- **Links from web app windows.** Chrome and Brave send links clicked in an installed web app
+  (PWA) window straight to their own last-used window, so BrowBro never sees them. The new
+  "BrowBro App Links" browser extension (`extension/`) catches those links and hands them to
+  BrowBro, which registers a native messaging host for Chrome, Brave, Edge and Vivaldi at
+  launch. Load the extension unpacked; see `extension/README.md`. Direct build only.
 
 ## [0.1.7] - 2026-08-27
 

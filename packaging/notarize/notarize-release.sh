@@ -85,6 +85,8 @@ if [ -d "$SPARKLE" ]; then
   done
 fi
 codesign --force --options runtime --timestamp \
+  --sign "$DEVELOPER_ID" "$APP/Contents/MacOS/browbro-link-host"
+codesign --force --options runtime --timestamp \
   --entitlements "$ENTITLEMENTS" --sign "$DEVELOPER_ID" "$APP"
 codesign --verify --strict --deep "$APP"
 

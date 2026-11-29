@@ -45,6 +45,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // build does not ship Sparkle (guideline 2.4.5(vii)).
         _ = UpdaterController.shared
         #endif
+        #if !APPSTORE
+        // Lets the browser extension in extension/ hand over links from web app windows.
+        LinkHostInstaller.install()
+        #endif
 
         // Guided first run: transparent, reversible default-browser takeover.
         if !Preferences.hasCompletedOnboarding {
