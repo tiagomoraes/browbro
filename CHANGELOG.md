@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the profile you choose. Each browser has its own access row in Settings. The Mac App Store
   build asks for each browser's data folder once.
 - **Private windows for Brave Origin.**
+- **Custom picker keys.** Give each browser or profile its own key in Settings → Picker keys.
+  The picker shows the key and opens that target when you press it. Targets without one keep
+  their 1–9 position.
 - **Next link only.** The menu-bar dropdown has a "Next link only" picker. Choose a
   browser or profile and the next link opens there, whatever the mode; then routing returns
   to normal.

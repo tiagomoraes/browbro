@@ -62,6 +62,7 @@ enum Preferences {
     static let defaultTargetKey = "defaultTargetID"
     static let privateWindowsEnabledKey = "privateWindowsEnabled"
     static let privateEnabledTargetsKey = "privateEnabledTargets"
+    static let targetQuickKeysKey = "targetQuickKeys"
 
     /// Pre-highlight whatever you picked last time.
     static var rememberLast: Bool {
@@ -117,6 +118,12 @@ enum Preferences {
     static var privateEnabledTargets: [String] {
         get { UserDefaults.standard.stringArray(forKey: privateEnabledTargetsKey) ?? [] }
         set { UserDefaults.standard.set(newValue, forKey: privateEnabledTargetsKey) }
+    }
+
+    /// The user's own direct-pick key per target id. `QuickKeys` applies them.
+    static var targetQuickKeys: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: targetQuickKeysKey) as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: targetQuickKeysKey) }
     }
 }
 

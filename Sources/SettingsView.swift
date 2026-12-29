@@ -33,6 +33,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.privateWindowsEnabledKey) private var privateWindowsEnabled = false
     @State private var launchAtLogin = false
 
+    @State private var customKeys = Preferences.targetQuickKeys
     @State private var draggingID: String?
 
     var body: some View {
@@ -55,6 +56,7 @@ struct SettingsView: View {
                     }
                     #endif
                     catalogGroup
+                    quickKeysGroup
                     privateWindowsGroup
                     behaviorGroup
                     #if SPARKLE
@@ -314,6 +316,23 @@ struct SettingsView: View {
                                                               draggingID: $draggingID,
                                                               catalog: catalog))
                     }
+                }
+            }
+        }
+    }
+
+    // MARK: Picker keys
+
+    /// One row per shown target, in picker order, with the key that opens it.
+    private var quickKeysGroup: some View {
+        let shown = catalog.visible
+        let keys = QuickKeys.keys(for: shown.map(\.id), custom: customKeys)
+        return SettingsGroup(title: "Picker keys", hint: "click a key to change it") {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, target in
+                if index > 0 { BBDivider().padding(.leading, 12) }
+                QuickKeyRow(name: target.menuName(among: shown), key: keys[target.id]) { key in
+                    customKeys = QuickKeys.assigning(key, to: target.id, in: Preferences.targetQuickKeys)
+                    Preferences.targetQuickKeys = customKeys
                 }
             }
         }
@@ -653,6 +672,83 @@ private struct SettingsRow<Leading: View, Trailing: View>: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
+    }
+}
+
+// MARK: - Picker key row
+
+/// A target's direct-pick key. Click it, then press the new key; Delete goes
+/// back to the row's position, Esc or clicking away keeps the current key.
+private struct QuickKeyRow: View {
+    let name: String
+    let key: String?
+    let onChange: (String?) -> Void
+    @State private var recording = false
+
+    var body: some View {
+        SettingsRow(
+            label: name,
+            description: recording ? "Press a letter, number or symbol. Delete uses the position." : nil,
+            trailing: {
+                Button { recording.toggle() } label: {
+                    Text(recording ? "Press a key…" : key?.uppercased() ?? "—")
+                        .monospacedDigit()
+                        .frame(minWidth: 24)
+                }
+                .buttonStyle(BBButtonStyle(variant: .secondary, size: .sm))
+                .background(KeyCapture(recording: $recording, onKey: onChange))
+                .accessibilityLabel("Key for \(name)")
+                .accessibilityValue(recording ? "Press a key" : key ?? "None")
+            })
+    }
+}
+
+/// Takes the keyboard while `recording` and reports one key press.
+private struct KeyCapture: NSViewRepresentable {
+    @Binding var recording: Bool
+    let onKey: (String?) -> Void
+
+    func makeNSView(context: Context) -> CaptureView { CaptureView() }
+
+    func updateNSView(_ view: CaptureView, context: Context) {
+        view.onKey = onKey
+        view.onEnd = { recording = false }
+        guard view.recording != recording else { return }
+        view.recording = recording
+        // Not during the view update: changing the first responder calls back into it.
+        DispatchQueue.main.async {
+            if view.recording {
+                view.window?.makeFirstResponder(view)
+            } else if view.window?.firstResponder === view {
+                view.window?.makeFirstResponder(nil)
+            }
+        }
+    }
+
+    final class CaptureView: NSView {
+        var onKey: ((String?) -> Void)?
+        var onEnd: (() -> Void)?
+        var recording = false
+
+        override var acceptsFirstResponder: Bool { recording }
+
+        override func keyDown(with event: NSEvent) {
+            guard recording else { return super.keyDown(with: event) }
+            switch event.keyCode {
+            case 51, 117: onKey?(nil)   // delete, forward delete
+            default:
+                if event.modifierFlags.isDisjoint(with: [.command, .option, .control]),
+                   let key = QuickKeys.key(forKeyCode: event.keyCode, characters: event.charactersIgnoringModifiers) {
+                    onKey?(key)
+                }
+            }
+            onEnd?()
+        }
+
+        override func resignFirstResponder() -> Bool {
+            if recording { DispatchQueue.main.async { [weak self] in self?.onEnd?() } }
+            return super.resignFirstResponder()
+        }
     }
 }
 
