@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Readable menu labels.** Section headings, link details and shortcut hints in the
+  menu-bar dropdown no longer disappear on a dark desktop. They use the system's label
+  colors, which keep contrast on the menu's glass.
 - **Mac App Store: Chrome profiles and private windows open again.** The sandbox drops launch
   arguments, so these rows opened Chrome's profile chooser or a normal window. They now go
   through a small launch helper you save once (Settings → Launch helper, or the first time
