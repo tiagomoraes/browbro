@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Mac App Store: Chrome profiles and private windows open again.** The sandbox drops launch
+  arguments, so these rows opened Chrome's profile chooser or a normal window. They now go
+  through a small launch helper you save once (Settings → Launch helper, or the first time
+  you pick such a row). The direct download is unchanged.
+  See [docs/MAS.md](https://github.com/tiagomoraes/browbro/blob/main/docs/MAS.md).
+
 ## [0.1.8] - 2026-12-29
 
 ### Changed
