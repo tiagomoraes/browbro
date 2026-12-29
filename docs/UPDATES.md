@@ -2,9 +2,9 @@
 
 BrowBro ships outside the App Store (DMG + Homebrew cask), so it updates itself
 with [Sparkle](https://sparkle-project.org) — the standard framework for
-non-App-Store macOS apps. Sparkle only updates an install whose bundle ID
-matches the new build (`cloud.tiagomoraes.browbro`). The last `so.aca.browbro`
-release is 0.1.7 — those copies need a fresh download. The Mac App Store binary (`BrowBroMAS`) does not
+non-App-Store macOS apps. The bundle ID changed from
+`so.aca.browbro` to `cloud.tiagomoraes.browbro` after 0.1.7, and Sparkle updates
+across that (see [below](#updating-from-017-or-earlier)). The Mac App Store binary (`BrowBroMAS`) does not
 include Sparkle; those copies update through the store (guideline 2.4.5(vii)).
 See [MAS.md](MAS.md). From **Settings → Updates** (or the menu-bar
 **Check for Updates…** item) BrowBro checks a signed feed, and when a newer build
@@ -39,6 +39,15 @@ stops trusting updates.
   (`generate_keys`/`sign_update` live under
   `build/SourcePackages/artifacts/sparkle/Sparkle/bin/` after
   `xcodebuild -resolvePackageDependencies`.)
+
+## Updating from 0.1.7 or earlier
+
+Sparkle picks the app inside the update by file name (`BrowBro.app`) and trusts it
+by EdDSA key, so it installs the renamed build over an `so.aca.browbro` copy. macOS
+then sees a different app. On first launch `Sources/LegacySettings.swift` copies the
+old settings, and onboarding asks to make BrowBro the default browser again. Two
+things can't be carried over: privacy permissions (macOS asks again) and Launch at
+login (the user turns it back on in Settings).
 
 ## Cutting a release with an update
 

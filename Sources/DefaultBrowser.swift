@@ -5,7 +5,7 @@ import AppKit
 /// restored later (Decision 5: transparent, reversible takeover).
 @MainActor
 enum DefaultBrowser {
-    static let priorDefaultKey = "priorDefaultBrowserBundleID"
+    nonisolated static let priorDefaultKey = "priorDefaultBrowserBundleID"
 
     private static let probeURL = URL(string: "https://example.com")!
 
