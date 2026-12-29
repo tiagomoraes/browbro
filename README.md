@@ -16,7 +16,13 @@ brew install --cask tiagomoraes/browbro/browbro
 
 BrowBro is signed with an Apple Developer ID and notarized by Apple, so it opens on first
 launch with no warning to click past. macOS will ask once for permission to read other apps'
-data — that's how BrowBro finds your Chrome profiles.
+data — that's how BrowBro finds your Chrome profiles. If you use [Ardia](https://ardia.dev), its
+profiles are listed too, and macOS asks to let BrowBro control Ardia the first time you pick one.
+
+**Also on the Mac App Store:** [Download on the Mac App Store](https://apps.apple.com/us/app/browbro/id6806885539).
+Same app, sandboxed, updated by the store. For Chrome profiles it asks you to pick Chrome's
+folder once in an open panel (Settings → Grant access…). Switching between the two builds
+works, but settings and permissions start over. See [docs/MAS.md](docs/MAS.md) for what differs.
 
 **Also on the Mac App Store:** [Download on the Mac App Store](https://apps.apple.com/us/app/browbro/id6806885539).
 Same app, sandboxed, updated by the store. For Chrome profiles it asks you to pick Chrome's
@@ -31,6 +37,9 @@ Updates…** item too. Updates (powered by [Sparkle](https://sparkle-project.org
 signature-verified and installed in place. Homebrew users can also just
 `brew upgrade --cask browbro`. See [docs/UPDATES.md](docs/UPDATES.md) for how releases are
 signed and published.
+
+A separate Mac App Store binary (`BrowBroMAS`) is sandboxed and does not include
+Sparkle — the store updates that copy. See [docs/MAS.md](docs/MAS.md).
 
 ## Website
 

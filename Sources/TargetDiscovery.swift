@@ -1,6 +1,6 @@
 import AppKit
 
-/// Discovers the set of launch targets: installed browsers + Chrome profiles.
+/// Discovers the set of launch targets: installed browsers + Chrome and Ardia profiles.
 enum TargetDiscovery {
     private static let probe = URL(string: "https://example.com")!
 
@@ -23,6 +23,7 @@ enum TargetDiscovery {
 
     /// Chrome profiles as targets, when Chrome is installed and its data is readable.
     /// (Reading Local State is gated by macOS TCC; returns [] until access is granted.)
+    @MainActor
     static func chromeProfiles() -> [LaunchTarget] {
         guard let chrome = BrowserLauncher.chromeAppURL() else { return [] }
         return ChromeProfiles.load().map { p in
@@ -30,6 +31,21 @@ enum TargetDiscovery {
                          appURL: chrome, bundleID: "com.google.Chrome",
                          kind: .chromeProfile(directory: p.directory), colorARGB: p.colorARGB)
         }
+    }
+
+    /// Ardia profiles as targets, when Ardia is installed and its data is readable.
+    @MainActor
+    static func ardiaProfiles() -> [LaunchTarget] {
+        #if APPSTORE
+        return []
+        #else
+        guard let ardia = ArdiaProfiles.appURL else { return [] }
+        return ArdiaProfiles.load().map { p in
+            LaunchTarget(id: "ardia:\(p.id)", name: p.name, subtitle: "Ardia",
+                         appURL: ardia, bundleID: ArdiaProfiles.bundleID,
+                         kind: .ardiaProfile(id: p.id), colorARGB: p.colorARGB)
+        }
+        #endif
     }
 
     /// Private Window variants of opted-in base targets. Derived, never
@@ -53,8 +69,9 @@ enum TargetDiscovery {
         }
     }
 
+    @MainActor
     static func all() -> [LaunchTarget] {
-        let bases = browsers() + chromeProfiles()
+        let bases = browsers() + chromeProfiles() + ardiaProfiles()
         return bases + privateVariants(of: bases)
     }
 }

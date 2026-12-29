@@ -1,7 +1,7 @@
 # BrowBro
 
 A macOS menu-bar app that intercepts clicked links and pops a keyboard-first picker at the
-cursor, so every link opens in the right browser or Chrome profile.
+cursor, so every link opens in the right browser or profile.
 
 ## Language
 
@@ -15,6 +15,10 @@ An installed app registered to handle http(s) links.
 **Chrome Profile**:
 A specific Chrome user profile, pickable as its own Launch Target.
 _Avoid_: account, persona
+
+**Ardia Profile**:
+A specific Ardia user profile, pickable as its own Launch Target. Direct build only.
+_Avoid_: space (Arc's word for it)
 
 **Private Window**:
 A browsing session that persists no history or cookies once closed, opened as a window (the
@@ -32,8 +36,8 @@ _Avoid_: hotkey, shortcut
 ## Relationships
 
 - The **Picker** lists **Launch Targets** in the user's saved order.
-- A **Launch Target** is a **Browser**, a **Chrome Profile**, or a **Private Window** variant
-  of either.
+- A **Launch Target** is a **Browser**, a **Chrome Profile**, an **Ardia Profile**, or a
+  **Private Window** variant of a Browser or Chrome Profile.
 - Only Browsers with a known private-window capability (and their Chrome Profiles) offer a
   **Private Window** variant; Safari offers none.
 

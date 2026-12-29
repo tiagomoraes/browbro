@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-29
+
+### Changed
+
+- **BrowBro has a new app ID, so set it as your default browser again after updating.** macOS
+  treats the update as a different app. Your settings come along, and BrowBro asks to be
+  your default browser the first time it opens. macOS may ask again for access to your Chrome
+  profiles, and Launch at login needs to be turned back on in Settings.
+
+### Added
+
+- **Mac App Store channel.** A second target, `BrowBroMAS`, builds the sandboxed,
+  Sparkle-free binary the store requires (guideline 2.4.5). Chrome profile access
+  persists via a security-scoped bookmark; profile / private-window launches go
+  through `NSWorkspace` instead of `Process()`. Direct DMG + Homebrew + Sparkle
+  builds are unchanged. See
+  [docs/MAS.md](https://github.com/tiagomoraes/browbro/blob/main/docs/MAS.md).
+- **Ardia profiles.** Your Ardia profiles show up in the picker with their names and colors,
+  next to your Chrome profiles, and a link opens in the one you choose. The first time, macOS
+  asks to let BrowBro control Ardia. Not in the Mac App Store build.
+
 ## [0.1.7] - 2026-08-27
 
 ### Changed
