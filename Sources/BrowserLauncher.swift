@@ -3,7 +3,7 @@ import os
 
 private let launchLog = Logger(subsystem: "cloud.tiagomoraes.browbro", category: "launch")
 
-/// Opens URLs in browsers — including a specific Chrome profile.
+/// Opens URLs in browsers — including a specific Chrome or Ardia profile.
 enum BrowserLauncher {
 
     /// Open a URL in an arbitrary browser app bundle.
@@ -40,10 +40,16 @@ enum BrowserLauncher {
         #endif
     }
 
-    /// Launch a resolved target (browser, Chrome profile, or a Private Window
-    /// variant of either) with a URL.
+    /// Launch a resolved target (browser, profile, or a Private Window variant)
+    /// with a URL.
     @MainActor
     static func launch(_ target: LaunchTarget, url: URL) {
+        #if !APPSTORE
+        if case .ardiaProfile(let id) = target.kind {
+            ArdiaLauncher.open(url, inProfile: id, appAt: target.appURL)
+            return
+        }
+        #endif
         var flags: [String] = []
         if case .chromeProfile(let directory) = target.kind {
             flags.append("--profile-directory=\(directory)")

@@ -13,6 +13,7 @@ is the rulebook.
 | Sparkle | linked (`-D SPARKLE`) | **not linked** (`-D APPSTORE`) |
 | Sandbox | off | on (`packaging/mas/BrowBro.entitlements`) |
 | Chrome folder | TCC + real-home path | NSOpenPanel + security-scoped bookmark |
+| Ardia profiles | Apple Events ([ADR-0002](adr/0002-ardia-profiles-via-apple-events.md)) | Not offered |
 | Flagged launches (profile / private window) | `Process()` of the browser binary (ADR-0001) | user-installed launch helper run by `NSUserUnixTask` (`Sources/LaunchHelper.swift`) |
 | Updates UI | Settings + menu item | omitted — the store updates the app |
 | Ko-fi / Sponsors | Settings | omitted (guideline 3.1.1) |
