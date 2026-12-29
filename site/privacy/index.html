@@ -84,6 +84,7 @@
     <li><strong>Preferences</strong> — default-browser status, picker order, visibility, and behavior toggles. Stored in macOS UserDefaults on this Mac. The Mac App Store build keeps them inside its sandbox container.</li>
     <li><strong>Recent links</strong> — a short in-memory / local list so you can re-route a link you just opened. It never leaves the device.</li>
     <li><strong>Chrome profiles</strong> — if you grant access, BrowBro reads Google Chrome’s local <code>Local State</code> file to list profile names, optional email labels, and colors. That file is Chrome’s, on your disk. BrowBro does not upload it. Access is limited to the folder you pick in the open panel (or, outside the Mac App Store, the equivalent TCC grant). You can decline; the rest of the app still works, without per-profile targets.</li>
+    <li><strong>Ardia profiles</strong> — in the direct download build, if you use Ardia, BrowBro reads Ardia’s local <code>session.json</code> file to list profile names and colors. That file also holds your open tabs; BrowBro doesn’t use or keep that part, and uploads none of it. When you pick an Ardia profile, macOS asks once to let BrowBro control Ardia, which it uses only to open the link there.</li>
     <li><strong>Login item</strong> — only if you turn on “Launch at login” in Settings.</li>
   </ul>
 

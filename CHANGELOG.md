@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   persists via a security-scoped bookmark; profile / private-window launches go
   through `NSWorkspace` instead of `Process()`. Direct DMG + Homebrew + Sparkle
   builds are unchanged. See [docs/MAS.md](docs/MAS.md).
+- **Ardia profiles.** Your Ardia profiles show up in the picker with their names and colors,
+  next to your Chrome profiles, and a link opens in the one you choose. The first time, macOS
+  asks to let BrowBro control Ardia. Not in the Mac App Store build.
 
 ## [0.1.7] - 2026-08-27
 
