@@ -7,20 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- **Bundle ID is now `cloud.tiagomoraes.browbro`.** The `so.aca.browbro` identity is
-  retired. Existing 0.1.x DMG / Homebrew installs will not Sparkle-update across
-  this change (macOS treats it as a different app). Re-download, or `brew
-  reinstall --cask browbro`. TCC and default-browser status start over.
-
 ### Added
 
-- **Mac App Store channel.** A second target, `BrowBroMAS`, builds the sandboxed,
-  Sparkle-free binary the store requires (guideline 2.4.5). Chrome profile access
-  persists via a security-scoped bookmark; profile / private-window launches go
-  through `NSWorkspace` instead of `Process()`. Direct DMG + Homebrew + Sparkle
-  builds are unchanged. See [docs/MAS.md](docs/MAS.md).
 - **Gentle update reminders.** When a background check finds an update, the menu-bar
   icon gets a dot and the menu shows **Update available** instead of an update window
   opening behind your other apps. Right after launch, the update window still appears
@@ -34,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Mac App Store: Chrome profiles and private windows open again.** The sandbox drops launch
+  arguments, so these rows opened Chrome's profile chooser or a normal window. They now go
+  through a small launch helper you save once (Settings → Launch helper, or the first time
+  you pick such a row). The direct download is unchanged.
+  See [docs/MAS.md](https://github.com/tiagomoraes/browbro/blob/main/docs/MAS.md).
 - **Links no longer vanish when the picker has nothing to show.** If every visible
   target disappears (say the only one was a private window and Private Windows was
   switched off), the picker offers every browser instead of dropping the link.
@@ -63,11 +56,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   picker rows are labelled for VoiceOver, and catalog rows have Move up / Move down
   actions.
 - **Mac App Store build:** Chrome folder access is restored before the first link of a
-  cold launch, the saved grant is read-only as the sandbox requires, and choosing a
+  cold launch, the saved grant only allows reading, and choosing a
   folder other than Chrome's (e.g. Chrome Beta) is refused with an explanation. The menu
   links to "BrowBro on GitHub" without a donation ask.
 - **Website:** fonts are self-hosted, and the privacy policy now covers the site itself
   and says exactly what the update check sends.
+
+## [0.1.8] - 2026-12-29
+
+### Changed
+
+- **BrowBro has a new app ID, so set it as your default browser again after updating.** macOS
+  treats the update as a different app. Your settings come along, and BrowBro asks to be
+  your default browser the first time it opens. macOS may ask again for access to your Chrome
+  profiles, and Launch at login needs to be turned back on in Settings.
+
+### Added
+
+- **Mac App Store channel.** A second target, `BrowBroMAS`, builds the sandboxed,
+  Sparkle-free binary the store requires (guideline 2.4.5). Chrome profile access
+  persists via a security-scoped bookmark; profile / private-window launches go
+  through `NSWorkspace` instead of `Process()`. Direct DMG + Homebrew + Sparkle
+  builds are unchanged. See
+  [docs/MAS.md](https://github.com/tiagomoraes/browbro/blob/main/docs/MAS.md).
+- **Ardia profiles.** Your Ardia profiles show up in the picker with their names and colors,
+  next to your Chrome profiles, and a link opens in the one you choose. The first time, macOS
+  asks to let BrowBro control Ardia. Not in the Mac App Store build.
 
 ## [0.1.7] - 2026-08-27
 
@@ -174,7 +188,8 @@ yet notarized, so the first launch needs a manual "Open Anyway" (see the release
 - Marketing website (static, in `site/`) published to GitHub Pages at browbro.tiagomoraes.cloud.
 - Project scaffolding: Gitflow branching model, contribution guidelines, issue/PR templates.
 
-[Unreleased]: https://github.com/tiagomoraes/browbro/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/tiagomoraes/browbro/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/tiagomoraes/browbro/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/tiagomoraes/browbro/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/tiagomoraes/browbro/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/tiagomoraes/browbro/compare/v0.1.4...v0.1.5

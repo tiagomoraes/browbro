@@ -11,7 +11,8 @@
 #     aren't the ones on the release — and every install refuses the update.
 #   - one whose app disagrees with project.yml. The item's version numbers come
 #     from project.yml, so a stale DMG would go out labelled as the new release;
-#     and Sparkle installs an update only over an app with its bundle id.
+#     and an app with another bundle id would install, but lose its settings,
+#     permissions and default-browser status (docs/UPDATES.md).
 #
 # Usage:
 #   packaging/appcast/generate-item.sh build/BrowBro.dmg
@@ -77,7 +78,7 @@ if [ "$APP_SHORT" != "$SHORT" ] || [ "$APP_BUILD" != "$BUILD" ]; then
 fi
 if [ "$APP_ID" != "$BUNDLE_ID" ]; then
   echo "error: $DMG holds $APP_ID, but project.yml's bundle id is $BUNDLE_ID." >&2
-  echo "  Sparkle only installs an update over an app with the same bundle id." >&2
+  echo "  Sparkle would install it, and macOS would treat it as a different app (docs/UPDATES.md)." >&2
   exit 1
 fi
 

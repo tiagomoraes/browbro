@@ -5,7 +5,7 @@ import AppKit
 /// restored later (Decision 5: transparent, reversible takeover).
 @MainActor
 enum DefaultBrowser {
-    static let priorDefaultKey = "priorDefaultBrowserBundleID"
+    nonisolated static let priorDefaultKey = "priorDefaultBrowserBundleID"
 
     private static let probeURL = URL(string: "https://example.com")!
 
@@ -23,7 +23,7 @@ enum DefaultBrowser {
         currentBundleID() == Bundle.main.bundleIdentifier
     }
 
-    /// BrowBro's bundle id before the rename (CHANGELOG, Unreleased). An old
+    /// BrowBro's bundle id up to 0.1.7 (LegacySettings). An old
     /// 0.1.x install can still be registered — even still be the default — and
     /// it is never "the previous browser" or a launch target: handing a link
     /// to it would just bounce it into another copy of BrowBro.
@@ -40,7 +40,12 @@ enum DefaultBrowser {
     /// / onboarding show, and right before taking over — so "Restore previous"
     /// gives back the browser the user had most recently, not whichever one was
     /// default the first time BrowBro ever ran.
+    ///
+    /// Except right after the update from 0.1.7: macOS has lost its default and
+    /// falls back to Safari, which nobody chose. Keep the imported one until
+    /// onboarding is done.
     static func capturePriorDefault() {
+        if LegacySettings.wasSetUp, !Preferences.hasCompletedOnboarding, capturedPriorDefault != nil { return }
         if let id = currentBundleID(), shouldCapture(currentDefault: id) {
             UserDefaults.standard.set(id, forKey: priorDefaultKey)
         }

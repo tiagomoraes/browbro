@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// The cursor-anchored picker: a vibrancy popover with a slim URL header and a
-/// flat, keyboard-first target list (browsers and Chrome profiles as peers).
+/// flat, keyboard-first target list (browsers and profiles as peers).
 struct PickerView: View {
     let model: PickerViewModel
     @State private var appeared = false
@@ -175,7 +175,7 @@ struct TargetRowView: View {
 
     @ViewBuilder private var leading: some View {
         Group {
-            if case .chromeProfile = target.kind {
+            if target.isProfile {
                 ProfileSwatch(name: target.name, colorARGB: target.colorARGB)
             } else {
                 AppIconChip(appURL: target.appURL)

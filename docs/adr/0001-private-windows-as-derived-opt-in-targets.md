@@ -40,8 +40,8 @@ gates *whether* the picker appears, never *how* a pick behaves.
   forwards to its running instance — re-verified live for Chrome profiles and incognito
   (`BrowserLauncher.launch`, which replaced `openInChrome`). (2) The Mac App Store
   amendment does not hold: Launch Services drops `OpenConfiguration.arguments` for a
-  sandboxed caller, so profile and private-window targets lose the link in `BrowBroMAS`.
-  Open; see [docs/MAS.md](../MAS.md#known-issue-flagged-launches-in-the-sandbox).
+  sandboxed caller. The store build passes them through a launch helper the user saves
+  once (`Sources/LaunchHelper.swift`); see [docs/MAS.md](../MAS.md).
 - **Chrome profiles compose.** An incognito window belongs to a profile (extensions,
   enterprise policy), so a Private Window variant of a specific Chrome Profile launches
   `--profile-directory=X --incognito` deterministically; a browser-level Chrome variant

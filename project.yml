@@ -16,10 +16,10 @@ packages:
 settings:
   base:
     PRODUCT_BUNDLE_IDENTIFIER: cloud.tiagomoraes.browbro
-    MARKETING_VERSION: "0.1.7"
+    MARKETING_VERSION: "0.1.8"
     # CFBundleVersion. Sparkle compares this to decide if an update is newer, so
     # it MUST increase on every public release (see docs/UPDATES.md).
-    CURRENT_PROJECT_VERSION: "7"
+    CURRENT_PROJECT_VERSION: "8"
     # Swift 5 language mode keeps the prototype free of strict-concurrency
     # noise; we can tighten to Swift 6 mode once the slice is proven.
     SWIFT_VERSION: "5.0"
@@ -78,7 +78,7 @@ targets:
         # number may be used only once and must keep rising across versions. This
         # stays as the fallback for a local archive, and as the answer to "what
         # did the last one ship as".
-        CURRENT_PROJECT_VERSION: "9"
+        CURRENT_PROJECT_VERSION: "10"
         OTHER_SWIFT_FLAGS: "$(inherited) -D APPSTORE"
         CODE_SIGN_ENTITLEMENTS: packaging/mas/BrowBro.entitlements
         ENABLE_HARDENED_RUNTIME: "YES"

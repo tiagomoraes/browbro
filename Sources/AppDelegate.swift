@@ -16,6 +16,8 @@ private let kGetURLDirectObject = AEKeyword(0x2D2D_2D2D)
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        // Before anything reads preferences, including a link that launched us.
+        LegacySettings.importIfNeeded()
         // Re-establish sandbox access to Chrome's profile folder from the
         // persisted security-scoped bookmark (no-op until the user has granted
         // it, and no-op outside the sandbox where TCC + the real-home path work).

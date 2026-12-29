@@ -180,10 +180,8 @@ enum ChromeAccess {
         accessedURL = url
     }
 
-    /// Persist the grant. The sandbox only has
-    /// `com.apple.security.files.user-selected.read-only`, so the bookmark must
-    /// ask for read-only scope too — a read-write security-scoped bookmark of a
-    /// read-only grant fails to create.
+    /// Persist the grant, read-only: BrowBro never writes to Chrome's folder. (The
+    /// sandbox's read-write entitlement is there for the launch helper's save panel.)
     private static func saveBookmark(for folder: URL) {
         do {
             let data = try folder.bookmarkData(
