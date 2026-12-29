@@ -12,8 +12,9 @@ _Avoid_: browser option, entry, item
 **Browser**:
 An installed app registered to handle http(s) links.
 
-**Chrome Profile**:
-A specific Chrome user profile, pickable as its own Launch Target.
+**Chromium Profile**:
+A specific user profile of Chrome, Brave, Brave Origin, Edge or Vivaldi, pickable as its own
+Launch Target. In UI copy, name the browser ("Chrome profile", "Brave profile").
 _Avoid_: account, persona
 
 **Ardia Profile**:
@@ -36,9 +37,9 @@ _Avoid_: hotkey, shortcut
 ## Relationships
 
 - The **Picker** lists **Launch Targets** in the user's saved order.
-- A **Launch Target** is a **Browser**, a **Chrome Profile**, an **Ardia Profile**, or a
-  **Private Window** variant of a Browser or Chrome Profile.
-- Only Browsers with a known private-window capability (and their Chrome Profiles) offer a
+- A **Launch Target** is a **Browser**, a **Chromium Profile**, an **Ardia Profile**, or a
+  **Private Window** variant of a Browser or Chromium Profile.
+- Only Browsers with a known private-window capability (and their Chromium Profiles) offer a
   **Private Window** variant; Safari offers none.
 
 ## Example dialogue

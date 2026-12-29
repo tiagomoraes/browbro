@@ -66,9 +66,9 @@
 
 <main class="legal">
   <h1>Privacy Policy</h1>
-  <p class="legal__updated">Last updated 2 November 2026</p>
+  <p class="legal__updated">Last updated 29 December 2026</p>
 
-  <p>BrowBro is a macOS menu-bar app that intercepts clicked web links on your Mac and lets you pick which browser or Chrome profile opens them. It is made by Tiago Moraes. This policy covers the app and this website.</p>
+  <p>BrowBro is a macOS menu-bar app that intercepts clicked web links on your Mac and lets you pick which browser or browser profile opens them. It is made by Tiago Moraes. This policy covers the app and this website.</p>
 
   <h2>What BrowBro does on your Mac</h2>
   <p>When you make BrowBro your default browser, macOS delivers the clicked URL to BrowBro. BrowBro shows a picker and then opens that URL in the browser you choose. Routing happens entirely on your computer. BrowBro does not load the page, does not run a web view, and does not send the URL to us.</p>
@@ -80,7 +80,7 @@
   <ul>
     <li><strong>Preferences</strong> — default-browser status, picker order, visibility, and behavior toggles. Stored in macOS UserDefaults on this Mac. The Mac App Store build keeps them inside its sandbox container.</li>
     <li><strong>Recent links</strong> — a short in-memory / local list so you can re-route a link you just opened. It never leaves the device.</li>
-    <li><strong>Chrome profiles</strong> — if you grant access, BrowBro reads Google Chrome’s local <code>Local State</code> file to list profile names, optional email labels, and colors. That file is Chrome’s, on your disk. BrowBro does not upload it. Access is limited to the folder you pick in the open panel (or, outside the Mac App Store, the equivalent TCC grant). You can decline; the rest of the app still works, without per-profile targets.</li>
+    <li><strong>Browser profiles</strong> — if you grant access, BrowBro reads the local profile list of Google Chrome, Brave, Microsoft Edge, Vivaldi and (direct download only) Ardia to show profile names, optional email labels, and colors. Those files belong to each browser, on your disk. BrowBro does not upload them. Access is limited to the folder you pick in the open panel (or, outside the Mac App Store, the equivalent TCC grant). You can decline; the rest of the app still works, without per-profile targets.</li>
     <li><strong>Ardia profiles</strong> — in the direct download build, if you use Ardia, BrowBro reads Ardia’s local <code>session.json</code> file to list profile names and colors. That file also holds your open tabs; BrowBro doesn’t use or keep that part, and uploads none of it. When you pick an Ardia profile, macOS asks once to let BrowBro control Ardia, which it uses only to open the link there.</li>
     <li><strong>Login item</strong> — only if you turn on “Launch at login” in Settings.</li>
   </ul>

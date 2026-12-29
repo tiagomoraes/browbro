@@ -64,7 +64,7 @@ enum LaunchHelper {
         guard let directory else { return false }
         let panel = NSSavePanel()
         panel.title = "Install BrowBro’s launch helper"
-        panel.message = "To open links in a Chrome profile or a private window, BrowBro needs to pass a flag to your browser — something macOS doesn’t allow App Store apps to do on their own. Save this small script here once and BrowBro can. It only ever runs “open -a <browser>”."
+        panel.message = "To open links in a browser profile or a private window, BrowBro needs to pass a flag to your browser — something macOS doesn’t allow App Store apps to do on their own. Save this small script here once and BrowBro can. It only ever runs “open -a <browser>”."
         panel.prompt = "Install"
         panel.directoryURL = directory
         panel.nameFieldStringValue = fileName

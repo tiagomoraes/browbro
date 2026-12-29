@@ -5,8 +5,8 @@ import os
 
 private let settingsLog = Logger(subsystem: "cloud.tiagomoraes.browbro", category: "settings")
 
-/// BrowBro Settings: default-browser status with restore, Chrome and Ardia
-/// profile access, the picker catalog (reorder + show/hide), and behavior toggles.
+/// BrowBro Settings: default-browser status with restore, browser-profile
+/// access (Chrome, Brave, Ardia, …), the picker catalog (reorder + show/hide), and behavior toggles.
 struct SettingsView: View {
     @State private var catalog = TargetCatalog.shared
     #if SPARKLE
@@ -14,9 +14,10 @@ struct SettingsView: View {
     @State private var reminder = UpdateReminder.shared
     #endif
     @State private var isDefault = DefaultBrowser.isBrowBro
-    @State private var chromeAccess = false
-    /// Why the last "Grant access…" didn't take, shown in the Chrome row.
-    @State private var chromeGrantError: String?
+    /// Bundle ids of the Chromium browsers whose profile list is readable.
+    @State private var profileAccess: Set<String> = []
+    /// Why the last "Grant access…" didn't take, by bundle id, shown in that browser's row.
+    @State private var grantErrors: [String: String] = [:]
     #if APPSTORE
     @State private var helperInstalled = false
     #else
@@ -41,11 +42,11 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: BB.padPanel) {
                     defaultBrowserGroup
-                    if ChromeAccess.isChromeInstalled {
-                        chromeGroup
+                    ForEach(ChromeAccess.installedBrowsers, id: \.bundleID) { browser in
+                        chromiumGroup(browser)
                     }
                     #if APPSTORE
-                    if chromeAccess || privateWindowsEnabled {
+                    if !profileAccess.isEmpty || privateWindowsEnabled {
                         launchHelperGroup
                     }
                     #else
@@ -97,14 +98,14 @@ struct SettingsView: View {
         catalog.refresh()
         catalogDidRefresh()
         isDefault = DefaultBrowser.isBrowBro
-        chromeAccess = ChromeAccess.canReadLocalState()
+        profileAccess = Set(ChromeAccess.installedBrowsers.filter(ChromeAccess.canReadLocalState).map(\.bundleID))
         #if APPSTORE
         helperInstalled = LaunchHelper.isInstalled
         #else
         ardiaAccess = !ArdiaProfiles.load().isEmpty
         #endif
         launchAtLogin = LoginItem.isEnabled
-        settingsLog.debug("status refreshed: default=\(isDefault, privacy: .public) chrome=\(chromeAccess, privacy: .public) login=\(launchAtLogin, privacy: .public)")
+        settingsLog.debug("status refreshed: default=\(isDefault, privacy: .public) profiles=\(profileAccess.sorted().joined(separator: ","), privacy: .public) login=\(launchAtLogin, privacy: .public)")
     }
 
     /// Call after every `catalog.refresh()` in this view. Seeds "open plain
@@ -174,13 +175,13 @@ struct SettingsView: View {
 
     // MARK: Browser profiles
 
-    private var chromeGroup: some View {
+    private func chromiumGroup(_ browser: ChromiumBrowser) -> some View {
         profileAccessGroup(
-            browser: "Chrome",
-            granted: chromeAccess,
-            grantedNote: "BrowBro reads your Chrome profiles to route links per profile.",
-            error: chromeGrantError,
-            grant: grantChrome)
+            browser: browser.label,
+            granted: profileAccess.contains(browser.bundleID),
+            grantedNote: "BrowBro reads your \(browser.label) profiles to route links per profile.",
+            error: grantErrors[browser.bundleID],
+            grant: { grant(browser) })
     }
 
     #if !APPSTORE
@@ -224,16 +225,20 @@ struct SettingsView: View {
         }
     }
 
-    private func grantChrome() {
-        switch ChromeAccess.requestAccess() {
+    private func grant(_ browser: ChromiumBrowser) {
+        let folder = browser.dataFolder()
+        switch ChromeAccess.requestAccess(to: browser) {
         case .granted:
-            chromeGrantError = nil
+            grantErrors[browser.bundleID] = nil
         case .cancelled:
             break
         case .wrongFolder(let name):
-            chromeGrantError = "“\(name)” isn't Google Chrome's folder. Choose the one named “Chrome” in Application Support › Google."
+            // "Application Support › Google", or just "Application Support" for Edge and Vivaldi.
+            let parents = (["Application Support"] + browser.dataPath.split(separator: "/").dropLast().map(String.init))
+                .joined(separator: " › ")
+            grantErrors[browser.bundleID] = "“\(name)” isn't \(browser.label)'s folder. Choose the one named “\(folder.lastPathComponent)” in \(parents)."
         case .unreadable:
-            chromeGrantError = "That's the right folder, but BrowBro still can't read Chrome's profile list."
+            grantErrors[browser.bundleID] = "That's the right folder, but BrowBro still can't read \(browser.label)'s profile list."
         }
         refresh()
     }
@@ -253,8 +258,8 @@ struct SettingsView: View {
                 },
                 label: helperInstalled ? "Launch helper installed" : "Install the launch helper",
                 description: helperInstalled
-                    ? "Chrome profile and private-window rows open the right window."
-                    : "Chrome profile and private-window rows need a small script you save once.",
+                    ? "Profile and private-window rows open the right window."
+                    : "Profile and private-window rows need a small script you save once.",
                 trailing: {
                     if helperInstalled {
                         Button("Reinstall…") { installHelper() }
@@ -724,6 +729,8 @@ private struct CatalogRow: View {
             return "Private window"
         }
         if case .chromeProfile = target.kind {
+            // Other browsers' profiles already carry the browser name in the subtitle.
+            guard target.bundleID == ChromiumBrowser.chrome.bundleID else { return target.subtitle ?? "Profile" }
             return target.subtitle.map { "Chrome · \($0)" } ?? "Chrome profile"
         }
         if case .ardiaProfile = target.kind {
@@ -745,7 +752,7 @@ private struct PrivateOptInRow: View {
         HStack(spacing: 8) {
             leading
             VStack(alignment: .leading, spacing: 1) {
-                Text(base.name)
+                Text(base.menuName)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(BB.textPrimary)
                     .lineLimit(1)
@@ -757,7 +764,7 @@ private struct PrivateOptInRow: View {
             }
             Spacer(minLength: 8)
             BBSwitch(isOn: Binding(get: { enabled }, set: { _ in onToggle() }),
-                     label: "Add \(base.name) \(dialect) to the picker")
+                     label: "Add \(base.menuName) \(dialect) to the picker")
         }
         .padding(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 10))
     }

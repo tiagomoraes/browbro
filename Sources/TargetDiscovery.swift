@@ -1,6 +1,6 @@
 import AppKit
 
-/// Discovers the set of launch targets: installed browsers + Chrome and Ardia profiles.
+/// Discovers the set of launch targets: installed browsers + Chromium and Ardia profiles.
 enum TargetDiscovery {
     private static let probe = URL(string: "https://example.com")!
 
@@ -23,15 +23,20 @@ enum TargetDiscovery {
         return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    /// Chrome profiles as targets, when Chrome is installed and its data is readable.
-    /// (Reading Local State is gated by macOS TCC; returns [] until access is granted.)
+    /// Profiles of each installed Chromium browser whose data is readable.
+    /// (Reading Local State is gated by macOS TCC; a browser adds none until access is granted.)
     @MainActor
-    static func chromeProfiles() -> [LaunchTarget] {
-        guard let chrome = BrowserLauncher.chromeAppURL() else { return [] }
-        return ChromeProfiles.load().map { p in
-            LaunchTarget(id: "chrome:\(p.directory)", name: p.name, subtitle: p.email,
-                         appURL: chrome, bundleID: "com.google.Chrome",
-                         kind: .chromeProfile(directory: p.directory), colorARGB: p.colorARGB)
+    static func chromiumProfiles() -> [LaunchTarget] {
+        ChromiumBrowser.all.flatMap { browser -> [LaunchTarget] in
+            guard let app = BrowserLauncher.appURL(of: browser) else { return [] }
+            // AppDelegate restores the sandbox bookmarks in willFinishLaunching;
+            // this is the backstop for any read that could still come first.
+            ChromeAccess.restorePersistedAccess(to: browser)
+            return ChromeProfiles.load(from: ChromeAccess.localStateURL(browser)).map { p in
+                LaunchTarget(id: "\(browser.key):\(p.directory)", name: p.name,
+                             subtitle: browser.subtitle(for: p), appURL: app, bundleID: browser.bundleID,
+                             kind: .chromeProfile(directory: p.directory), colorARGB: p.colorARGB)
+            }
         }
     }
 
@@ -73,7 +78,7 @@ enum TargetDiscovery {
 
     @MainActor
     static func all() -> [LaunchTarget] {
-        let bases = browsers() + chromeProfiles() + ardiaProfiles()
+        let bases = browsers() + chromiumProfiles() + ardiaProfiles()
         return bases + privateVariants(of: bases)
     }
 }

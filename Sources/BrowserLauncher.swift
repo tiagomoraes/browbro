@@ -3,7 +3,7 @@ import os
 
 private let launchLog = Logger(subsystem: "cloud.tiagomoraes.browbro", category: "launch")
 
-/// Opens URLs in browsers — including a specific Chrome or Ardia profile.
+/// Opens URLs in browsers — including a specific Chromium or Ardia profile.
 enum BrowserLauncher {
 
     /// Open a URL in an arbitrary browser app bundle.
@@ -14,9 +14,9 @@ enum BrowserLauncher {
         }
     }
 
-    /// The Google Chrome app bundle, if installed.
-    static func chromeAppURL() -> URL? {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome")
+    /// The browser's app bundle, if installed.
+    static func appURL(of browser: ChromiumBrowser) -> URL? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.bundleID)
     }
 
     /// Open a URL in a browser with launch flags (`--profile-directory`,

@@ -12,7 +12,7 @@ is the rulebook.
 | Scheme | `BrowBro` | `BrowBroMAS` |
 | Sparkle | linked (`-D SPARKLE`) | **not linked** (`-D APPSTORE`) |
 | Sandbox | off | on (`packaging/mas/BrowBro.entitlements`) |
-| Chrome folder | TCC + real-home path | NSOpenPanel + security-scoped bookmark |
+| Browser data folders (profiles) | TCC + real-home path | NSOpenPanel + security-scoped bookmark, one per browser |
 | Ardia profiles | Apple Events ([ADR-0002](adr/0002-ardia-profiles-via-apple-events.md)) | Not offered |
 | Flagged launches (profile / private window) | `NSWorkspace.openApplication` with `OpenConfiguration.arguments` (ADR-0001) | user-installed launch helper run by `NSUserUnixTask` (`Sources/LaunchHelper.swift`) |
 | Updates UI | Settings + menu item | omitted — the store updates the app |

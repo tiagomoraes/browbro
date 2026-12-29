@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Brave, Edge and Vivaldi profiles.** BrowBro lists your Brave, Brave Origin, Microsoft
+  Edge and Vivaldi profiles in the picker, next to your Chrome profiles, and opens a link in
+  the profile you choose. Each browser has its own access row in Settings. The Mac App Store
+  build asks for each browser's data folder once.
+- **Private windows for Brave Origin.**
 - **Gentle update reminders.** When a background check finds an update, the menu-bar
   icon gets a dot and the menu shows **Update available** instead of an update window
   opening behind your other apps. Right after launch, the update window still appears

@@ -6,9 +6,9 @@
   <key>com.apple.security.app-sandbox</key>
   <true/>
   <!-- User-selected files only:
-       - Chrome profiles: the user picks ~/Library/Application Support/Google/Chrome
-         in an open panel; we only read it, and persist the grant as an app-scoped
-         bookmark.
+       - Browser profiles: the user picks a Chromium browser's data folder (for
+         example ~/Library/Application Support/Google/Chrome) in an open panel; we
+         only read it, and persist each grant as an app-scoped bookmark.
        - Launch helper: the user saves BrowBro's launch script into
          ~/Library/Application Scripts/<bundle id> through a save panel — the one
          write, and the reason this is read-write (Sources/LaunchHelper.swift). -->

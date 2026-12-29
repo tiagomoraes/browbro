@@ -19,7 +19,7 @@ enum ArdiaProfiles {
     static let bundleID = "com.ardia.browser"
 
     private static var dataFolder: URL {
-        ChromeAccess.realHome.appendingPathComponent(
+        ChromiumBrowser.realHome.appendingPathComponent(
             "Library/Application Support/\(bundleID)", isDirectory: true)
     }
 

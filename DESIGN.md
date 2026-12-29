@@ -21,18 +21,18 @@ or which **Chrome profile** — opens it. Open-source, in the spirit of Velja.
 - **Keyboard-first:** `1`–`9` opens that target immediately (the badge is its position);
   a letter moves the highlight to the first target starting with it; `↑↓` to move;
   `Enter` = highlighted; `Esc` / click-away cancels (link doesn't open).
-- **Entries:** browser icon + name; **Chrome profiles show a color swatch + profile name**
+- **Entries:** browser icon + name; **profiles show a color swatch + profile name**
   (and email). Browsers and profiles are peers in one flat list — profiles aren't grouped
-  under Chrome. Slim header shows the URL + best-effort source app.
+  under their browser. Slim header shows the URL + best-effort source app.
 - **Pre-selection:** the top of the list is highlighted, so one-key `Enter` opens it;
   **Remember last used** highlights your previous pick instead. **Skip picker for a single
   target** opens the only shown target directly.
-- **Targets:** auto-detect every installed `http(s)` handler + Chrome profiles (parsed from
-  `~/Library/Application Support/Google/Chrome/Local State`). **Settings → Shown in the
-  picker** reorders (drag) and hides them. Edge/Brave/Vivaldi profiles (same
-  `--profile-directory` mechanism) are structured to drop in later.
+- **Targets:** auto-detect every installed `http(s)` handler + Chromium profiles
+  (Chrome, Brave, Brave Origin, Edge, Vivaldi; parsed from each data folder's `Local State`,
+  e.g. `~/Library/Application Support/Google/Chrome/Local State`). **Settings → Shown in the
+  picker** reorders (drag) and hides them.
 - **Private windows** (opt-in, **Settings → Private windows**): extra entries that open a
-  browser's — or a Chrome profile's — incognito/private window. Chromium family, Edge,
+  browser's — or a Chromium profile's — incognito/private window. Chromium family, Edge,
   Opera and Firefox; not Safari, which has no programmatic way in. See
   [ADR-0001](docs/adr/0001-private-windows-as-derived-opt-in-targets.md).
 - **Hold a key to pick** (opt-in, **Settings → Behavior → Ask only when I hold a key**): a
