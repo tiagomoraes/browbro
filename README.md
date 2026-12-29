@@ -24,11 +24,6 @@ Same app, sandboxed, updated by the store. For Chrome profiles it asks you to pi
 folder once in an open panel (Settings → Grant access…). Switching between the two builds
 works, but settings and permissions start over. See [docs/MAS.md](docs/MAS.md) for what differs.
 
-**Also on the Mac App Store:** [Download on the Mac App Store](https://apps.apple.com/us/app/browbro/id6806885539).
-Same app, sandboxed, updated by the store. For Chrome profiles it asks you to pick Chrome's
-folder once in an open panel (Settings → Grant access…). Switching between the two builds
-works, but settings and permissions start over. See [docs/MAS.md](docs/MAS.md) for what differs.
-
 ## Updating
 
 BrowBro updates itself. From **Settings → Updates** you can hit **Check Now** or leave
