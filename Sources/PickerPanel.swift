@@ -49,6 +49,15 @@ final class PickerController {
 
         let catalog = TargetCatalog.shared
         catalog.refresh()
+        // A one-shot route from the menu-bar dropdown wins over every mode, also
+        // when the chosen target is hidden. A forced picker leaves it armed: that
+        // is an old link being re-routed, not the next one.
+        if !forcePicker, let target = catalog.takeNextLinkTarget() {
+            pickerLog.info("next-link override; opening \(target.name, privacy: .public)")
+            launch(target, url: url)
+            return
+        }
+
         // Nothing visible can still mean targets exist: the only shown one was
         // "Chrome Incognito" and Private Windows got switched off, or Chrome's
         // profiles became unreadable. Dropping the link silently would be the

@@ -33,4 +33,12 @@ struct LaunchTarget: Identifiable, Hashable {
             return "\(name) (\(browser.label))"
         }
     }
+
+    /// `menuName`, plus the profile folder when another target in the menu would
+    /// read the same: two Chrome profiles named "Work" become "Work (Profile 2)".
+    func menuName(among targets: [LaunchTarget]) -> String {
+        guard case .chromeProfile(let directory) = kind,
+              targets.contains(where: { $0.id != id && $0.menuName == menuName }) else { return menuName }
+        return "\(menuName) (\(directory))"
+    }
 }

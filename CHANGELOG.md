@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the profile you choose. Each browser has its own access row in Settings. The Mac App Store
   build asks for each browser's data folder once.
 - **Private windows for Brave Origin.**
+- **Next link only.** The menu-bar dropdown has a "Next link only" picker. Choose a
+  browser or profile and the next link opens there, whatever the mode; then routing returns
+  to normal.
 - **Gentle update reminders.** When a background check finds an update, the menu-bar
   icon gets a dot and the menu shows **Update available** instead of an update window
   opening behind your other apps. Right after launch, the update window still appears

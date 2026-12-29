@@ -10,12 +10,14 @@ private let menuLog = Logger(subsystem: "cloud.tiagomoraes.browbro", category: "
 ///   2. the one action that matters when unhealthy (set-as-default CTA,
 ///      shown only when not default)
 ///   3. recent links — the useful content — as tappable rows (re-route)
-///   4. app actions as plain menu items with muted shortcut hints
+///   4. a one-shot route: the next link opens in a chosen target
+///   5. app actions as plain menu items with muted shortcut hints
 struct MenuDropdownView: View {
     @Environment(LinkStore.self) private var store
     #if SPARKLE
     @State private var reminder = UpdateReminder.shared
     #endif
+    @State private var catalog = TargetCatalog.shared
     @State private var isDefault = false
     @State private var working = false
 
@@ -70,7 +72,27 @@ struct MenuDropdownView: View {
 
             MenuSeparator()
 
-            // 4 — app actions
+            // 4 — one-shot route for the next link only
+            HStack(spacing: 8) {
+                SectionLabel(text: "Next link only").fixedSize()
+                Spacer(minLength: 0)
+                Picker("Next link only", selection: $catalog.nextLinkTargetID) {
+                    Text("Usual routing").tag(String?.none)
+                    ForEach(catalog.visible) { target in
+                        Text(target.menuName(among: catalog.visible)).tag(Optional(target.id))
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .tint(BB.accent)
+                .frame(maxWidth: 160, alignment: .trailing)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 3)
+
+            MenuSeparator()
+
+            // 5 — app actions
             MenuRow(title: "Settings…", shortcut: "⌘,") {
                 closeMenuWindow()
                 SettingsWindowController.shared.show()
@@ -121,6 +143,11 @@ struct MenuDropdownView: View {
     private func refresh() {
         DefaultBrowser.capturePriorDefault()
         isDefault = DefaultBrowser.isBrowBro
+        catalog.refresh()
+        // The popup needs a tag for its selection: drop a choice it no longer lists.
+        if let id = catalog.nextLinkTargetID, !catalog.visible.contains(where: { $0.id == id }) {
+            catalog.nextLinkTargetID = nil
+        }
         menuLog.debug("status refreshed: default=\(isDefault, privacy: .public)")
     }
 

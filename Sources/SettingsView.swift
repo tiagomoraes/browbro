@@ -428,7 +428,7 @@ struct SettingsView: View {
                 Text("Unavailable right now").tag(defaultTargetID)
             }
             ForEach(catalog.all) { target in
-                Text(target.menuName).tag(target.id)
+                Text(target.menuName(among: catalog.all)).tag(target.id)
             }
         }
         .labelsHidden()
