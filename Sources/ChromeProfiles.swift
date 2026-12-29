@@ -13,18 +13,27 @@ struct ChromeProfile: Identifiable, Hashable {
 /// with `--profile-directory`.
 struct ChromiumBrowser: Hashable {
     let bundleID: String
+    /// Target id prefix (`<key>:<profile dir>`). Saved picker order, hidden rows
+    /// and the plain-click choice refer to it: never change a shipped one.
+    let key: String
     let label: String         // short name for the UI: "Chrome"
     let dataPath: String      // data folder, relative to ~/Library/Application Support
 
-    static let chrome = ChromiumBrowser(bundleID: "com.google.Chrome", label: "Chrome",
-                                        dataPath: "Google/Chrome")
-    static let brave = ChromiumBrowser(bundleID: "com.brave.Browser", label: "Brave",
-                                       dataPath: "BraveSoftware/Brave-Browser")
-    static let edge = ChromiumBrowser(bundleID: "com.microsoft.edgemac", label: "Edge",
-                                      dataPath: "Microsoft Edge")
-    static let vivaldi = ChromiumBrowser(bundleID: "com.vivaldi.Vivaldi", label: "Vivaldi",
-                                         dataPath: "Vivaldi")
-    static let all = [chrome, brave, edge, vivaldi]
+    static let chrome = ChromiumBrowser(bundleID: "com.google.Chrome", key: "chrome",
+                                        label: "Chrome", dataPath: "Google/Chrome")
+    static let brave = ChromiumBrowser(bundleID: "com.brave.Browser", key: "brave",
+                                       label: "Brave", dataPath: "BraveSoftware/Brave-Browser")
+    static let braveOrigin = ChromiumBrowser(bundleID: "com.brave.Browser.origin", key: "brave-origin",
+                                             label: "Brave Origin", dataPath: "BraveSoftware/Brave-Origin")
+    static let edge = ChromiumBrowser(bundleID: "com.microsoft.edgemac", key: "edge",
+                                      label: "Edge", dataPath: "Microsoft Edge")
+    static let vivaldi = ChromiumBrowser(bundleID: "com.vivaldi.Vivaldi", key: "vivaldi",
+                                         label: "Vivaldi", dataPath: "Vivaldi")
+    static let all = [chrome, brave, braveOrigin, edge, vivaldi]
+
+    static func withBundleID(_ bundleID: String) -> ChromiumBrowser? {
+        all.first { $0.bundleID == bundleID }
+    }
 
     /// The user's real home directory, even when this process is sandboxed.
     /// `FileManager.homeDirectoryForCurrentUser` / `$HOME` point at the container.
@@ -35,15 +44,36 @@ struct ChromiumBrowser: Hashable {
         return FileManager.default.homeDirectoryForCurrentUser
     }
 
-    /// The data folder in the real home. In the sandbox, read it through
+    /// The data folder under `home` — the only one whose profile directories
+    /// `--profile-directory` resolves against. In the sandbox, read it through
     /// `ChromeAccess.localStateURL(_:)`, which uses the granted bookmark.
-    var dataFolder: URL {
-        Self.realHome
-            .appendingPathComponent("Library/Application Support", isDirectory: true)
+    func dataFolder(home: URL = realHome) -> URL {
+        home.appendingPathComponent("Library/Application Support", isDirectory: true)
             .appendingPathComponent(dataPath, isDirectory: true)
     }
 
-    var localStateURL: URL { dataFolder.appendingPathComponent("Local State") }
+    /// Whether `url` names this browser's data folder under `home`. Compares the
+    /// literal standardized paths, then symlink-resolved ones (a relocated home),
+    /// so it holds inside the sandbox where resolution may not be able to see
+    /// every parent directory.
+    func isDataFolder(_ url: URL, home: URL = realHome) -> Bool {
+        let expected = dataFolder(home: home).standardizedFileURL
+        let picked = url.standardizedFileURL
+        return picked.path == expected.path
+            || picked.resolvingSymlinksInPath().path == expected.resolvingSymlinksInPath().path
+    }
+
+    /// The picked folder if it *is* this browser's data folder, or that folder
+    /// inside it if the user picked the parent (`Google`, `BraveSoftware`).
+    /// Nothing else qualifies — notably not "Chrome Beta" or "Brave-Browser-Beta",
+    /// siblings right there in the panel's start folder: their profile directories
+    /// would be launched in the stable browser, which silently creates empty
+    /// profiles with those names.
+    func resolveDataFolder(from url: URL, home: URL = realHome) -> URL? {
+        let name = dataFolder(home: home).lastPathComponent
+        return [url, url.appendingPathComponent(name, isDirectory: true)]
+            .first { isDataFolder($0, home: home) }
+    }
 
     /// The picker row's second line. Chrome shows the email only; other
     /// browsers name themselves, so equal profile names stay apart.
