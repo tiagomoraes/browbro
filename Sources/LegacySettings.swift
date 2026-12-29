@@ -5,8 +5,6 @@ import Foundation
 /// BrowBro is no longer the default browser. This carries the settings over;
 /// onboarding then asks for the default back.
 enum LegacySettings {
-    private static let bundleID = "so.aca.browbro"
-
     private static let keys = [
         Preferences.rememberLastKey,
         Preferences.skipSingleKey,
@@ -29,7 +27,7 @@ enum LegacySettings {
         // The sandbox can't read another app's settings.
         nil
         #else
-        UserDefaults.standard.persistentDomain(forName: bundleID)
+        UserDefaults.standard.persistentDomain(forName: DefaultBrowser.legacyBundleID)
         #endif
     }
 
