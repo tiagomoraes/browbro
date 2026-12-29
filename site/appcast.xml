@@ -6,6 +6,28 @@
     <description>In-app update feed for BrowBro. Each item is EdDSA-signed; see docs/UPDATES.md.</description>
     <language>en</language>
     <item>
+      <title>Version 0.1.8</title>
+      <link>https://github.com/tiagomoraes/browbro/releases/tag/v0.1.8</link>
+      <sparkle:version>8</sparkle:version>
+      <sparkle:shortVersionString>0.1.8</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <pubDate>Tue, 29 Dec 2026 12:42:29 +0000</pubDate>
+      <description><![CDATA[
+<h4>Changed</h4>
+<ul>
+<li><strong>BrowBro has a new app ID, so set it as your default browser again after updating.</strong> macOS treats the update as a different app. Your settings come along, and BrowBro asks to be your default browser the first time it opens. macOS may ask again for access to your Chrome profiles, and Launch at login needs to be turned back on in Settings.</li>
+</ul>
+<h4>Added</h4>
+<ul>
+<li><strong>Mac App Store channel.</strong> A second target, `BrowBroMAS`, builds the sandboxed, Sparkle-free binary the store requires (guideline 2.4.5). Chrome profile access persists via a security-scoped bookmark; profile / private-window launches go through `NSWorkspace` instead of `Process()`. Direct DMG + Homebrew + Sparkle builds are unchanged. See <a href="https://github.com/tiagomoraes/browbro/blob/main/docs/MAS.md">docs/MAS.md</a>.</li>
+<li><strong>Ardia profiles.</strong> Your Ardia profiles show up in the picker with their names and colors, next to your Chrome profiles, and a link opens in the one you choose. The first time, macOS asks to let BrowBro control Ardia. Not in the Mac App Store build.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/tiagomoraes/browbro/releases/download/v0.1.8/BrowBro.dmg"
+                 sparkle:edSignature="PNhZZsj8TeAZZqUz4wzHOy1cMezKIwmY1bOngRkWVtVS9owla190aeR8udJBOcaDmF1dRE3Hj+mIhQ+IOeJ7AQ==" length="2820323"
+                 type="application/x-apple-diskimage" />
+    </item>
+    <item>
       <title>Version 0.1.7</title>
       <link>https://github.com/tiagomoraes/browbro/releases/tag/v0.1.7</link>
       <sparkle:version>7</sparkle:version>
@@ -66,7 +88,7 @@
       <description><![CDATA[
 <h4>Added</h4>
 <ul>
-<li><strong>In-app updates.</strong> BrowBro now updates itself (via <a href="https://sparkle-project.org">Sparkle</a>), so DMG and Homebrew installs no longer need a manual re-download. <strong>Settings → Updates</strong> has a <strong>Check Now</strong> button and an <strong>Automatically check for updates</strong> toggle, and the menu-bar dropdown gains a <strong>Check for Updates…</strong> item. Updates are verified with an EdDSA signature and installed in place — and, unlike a manual download, they skip the first-run "Open Anyway" prompt. See <a href="docs/UPDATES.md">docs/UPDATES.md</a>.</li>
+<li><strong>In-app updates.</strong> BrowBro now updates itself (via <a href="https://sparkle-project.org">Sparkle</a>), so DMG and Homebrew installs no longer need a manual re-download. <strong>Settings → Updates</strong> has a <strong>Check Now</strong> button and an <strong>Automatically check for updates</strong> toggle, and the menu-bar dropdown gains a <strong>Check for Updates…</strong> item. Updates are verified with an EdDSA signature and installed in place — and, unlike a manual download, they skip the first-run "Open Anyway" prompt. See <a href="https://github.com/tiagomoraes/browbro/blob/main/docs/UPDATES.md">docs/UPDATES.md</a>.</li>
 <li>A <strong>version indicator</strong> in Settings: the current version and build show at the bottom of the window ("BrowBro 0.1.4 (4)").</li>
 </ul>
       ]]></description>
