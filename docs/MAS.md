@@ -12,9 +12,9 @@ is the rulebook.
 | Scheme | `BrowBro` | `BrowBroMAS` |
 | Sparkle | linked (`-D SPARKLE`) | **not linked** (`-D APPSTORE`) |
 | Sandbox | off | on (`packaging/mas/BrowBro.entitlements`) |
-| Chrome folder | TCC + real-home path | NSOpenPanel + security-scoped bookmark |
+| Browser data folders (profiles) | TCC + real-home path | NSOpenPanel + security-scoped bookmark, one per browser |
 | Ardia profiles | Apple Events ([ADR-0002](adr/0002-ardia-profiles-via-apple-events.md)) | Not offered |
-| Flagged launches (profile / private window) | `Process()` of the browser binary (ADR-0001) | `NSWorkspace.openApplication` with `OpenConfiguration.arguments` |
+| Flagged launches (profile / private window) | `NSWorkspace.openApplication` with `OpenConfiguration.arguments` (ADR-0001) | user-installed launch helper run by `NSUserUnixTask` (`Sources/LaunchHelper.swift`) |
 | Updates UI | Settings + menu item | omitted — the store updates the app |
 | Ko-fi / Sponsors | Settings | omitted (guideline 3.1.1) |
 | Info.plist | `Resources/Info.plist` | `Resources/Info-MAS.plist` (no `SUFeedURL`) |
@@ -39,8 +39,9 @@ Prove the three sandbox-sensitive paths before submitting:
    `~/Library/Application Support/Google/Chrome`. Quit and relaunch: the grant
    must survive (bookmark). Profiles should appear in the picker.
 3. **Profile / private window** — pick a Chrome profile and a Private Window
-   variant. The flags have to arrive; a sandbox-blocked `Process()` used to fail
-   silently here.
+   variant. The first pick asks to save the launch helper; after Install the link
+   must open in that profile / an incognito window. Without the helper the flags
+   never arrive (see below), and Chrome shows its profile chooser instead.
 
 `/usr/bin/log show --last 5m --info --predicate 'subsystem == "cloud.tiagomoraes.browbro"'`
 logs picker decisions and `category == "launch"` workspace launches.
@@ -63,7 +64,7 @@ ID for notarization. The store needs extra pieces the DMG never used:
 
 ## Product page (required to submit)
 
-- **Privacy policy URL** — `https://browbro.tiagomoraes.cloud/privacy` (`site/privacy/`).
+- **Privacy policy URL** — `https://browbro.tiagomoraes.cloud/privacy/` (`site/privacy/`).
 - **Support URL** — `https://browbro.tiagomoraes.cloud` or the GitHub repo.
 - **App Privacy** questionnaire — BrowBro does not collect data; Chrome profile
   names never leave the device. Answer accordingly.
@@ -136,8 +137,9 @@ can be re-uploaded once the cause is fixed.
 ## Uploading from CI
 
 [`.github/workflows/app-store.yml`](../.github/workflows/app-store.yml) archives
-`BrowBroMAS` on a `macos-26` runner, uploads it, attaches it to the version,
-pushes the product page, and submits it for review.
+`BrowBroMAS` on a `macos-26` runner, uploads it, waits for Connect to process it,
+and pushes the product page. When it submits, it also attaches the build to the
+version and sends it to App Review.
 
 It was written because of the trap above, when a maintainer on a macOS seed had
 *no* usable toolchain: the only Xcode that ran on a prerelease macOS was the one
@@ -146,22 +148,41 @@ Connect refuses, and an Xcode old enough to be accepted wouldn't launch there
 longer the constraint** — 1.0 (8) and (9) were both uploaded by hand from a
 maintainer's Mac on 2026-09-13, once Xcode 27.0 shipped. CI stays the default
 because the runner is a known-good production macOS, and because it is the only
-place a release trigger can reach.
+place a tag push can reach.
 
-**This does publish.** A published, non-prerelease GitHub Release now goes all the
-way to App Review without anyone opening App Store Connect. Cut a prerelease, or
-dispatch with `submit=false`, when that is not what you want. The DMG channel is
-untouched — it still needs the Developer ID identity and the EdDSA update key,
-which stay on the maintainer's machine.
+**A `mas-v` tag publishes.** Pushing `mas-v<version>` goes all the way to App
+Review without anyone opening App Store Connect:
+
+```sh
+git tag mas-v1.1 && git push origin mas-v1.1          # upload, product page, submit for review
+git tag mas-v1.1-rc1 && git push origin mas-v1.1-rc1  # upload + product page, no submit
+```
+
+Any `-<suffix>` stops short of review. The tag's version must equal `BrowBroMAS`'s
+`MARKETING_VERSION` in `project.yml`, or the job fails before it touches a single
+secret — so a tag can't ship a binary that calls itself something else.
+
+GitHub Releases don't trigger this workflow: publishing a `vX.Y.Z` release ships
+the DMG channel and nothing else. A tag push creates no GitHub Release either, so
+the website's "latest release" DMG link is unaffected. The DMG channel still needs
+the Developer ID identity and the EdDSA update key, which stay on the maintainer's
+machine.
 
 ### What it decides for you
 
 **The build number comes from Connect, not the repo.** A build number may only be
 used once per version, and Connect counts uploads that were never shipped — 1.0
 reached build 9 through two by-hand uploads that no counter here ever saw. The
-workflow asks for the highest build against `MARKETING_VERSION` and archives one
-past it. `CURRENT_PROJECT_VERSION` in `project.yml` stays as the floor for a local
-archive, and `-f build_number=N` still overrides everything.
+workflow takes the highest of three numbers — the latest build Connect has for this
+`MARKETING_VERSION`, the latest build across all versions, and `BrowBroMAS`'s
+`CURRENT_PROJECT_VERSION` in `project.yml` as a floor — and archives one past it.
+`-f build_number=N` still overrides everything.
+
+**It waits for processing, and attaches only to submit.** After the upload,
+`wait_for_build` blocks until Connect reports the build processed (`VALID`), and
+fails the run if Connect marks it invalid. `deliver` attaches the build to the
+version only when it is submitting; an upload-only run leaves the build in Connect
+(and TestFlight) without touching the version.
 
 **The product page comes from `packaging/mas/listing.md`.** `listing-to-metadata.py`
 projects its fenced blocks into the `fastlane/metadata/` tree that `deliver`
@@ -232,8 +253,11 @@ Rather than hand a CI credential the run of the account, the key stays App
 Manager — enough to upload a build, nothing else — and the profile travels with
 it. The trade is that the profile **expires 2027-08-30** and has to be re-created
 then. The workflow prints its name and expiry on every run, and fails early if it
-stops matching the bundle id or the name in `ExportOptions.plist`, so this surfaces
-as a dated line in the log rather than a signing error a year from now.
+stops matching the bundle id or starts looking Xcode-managed, so this surfaces as a
+dated line in the log rather than a signing error a year from now. There is no
+profile name to keep in sync: `packaging/mas/ExportOptions.plist` (the by-hand file)
+doesn't carry one, and CI reads the name out of the installed profile in its
+"Install the provisioning profile" step and writes its own export options.
 
 The workflow fails with the missing secret's name rather than a signing error
 several minutes in.
@@ -252,8 +276,10 @@ gh workflow run app-store.yml -f screenshots=true      # ...also replace the scr
 gh workflow run app-store.yml -f build_number=12       # pin the build number by hand
 ```
 
-A published GitHub Release triggers it with no inputs, building that release's tag,
-and **submits for review** unless the release is marked as a prerelease.
+Pushing a `mas-v<version>` tag triggers it with no inputs, building that tag and
+**submitting for review**; `mas-v<version>-<suffix>` uploads without submitting (see
+above). A tag push runs the workflow file as it exists at the tagged commit, so tag
+a commit that already has the tag trigger.
 
 `dry_run` stops before anything leaves the runner: it archives, runs
 `verify-mas-app.sh`, exports the `.pkg` and attaches it to the run. It is the way
@@ -285,5 +311,67 @@ never seen one. Common bounce-backs:
 
 - Sparkle / `SUFeedURL` still in the bundle → this target is built so that can't happen.
 - Chrome profiles empty because they skipped Grant access… → spell out the panel in the notes.
-- Profile / incognito opens the wrong window → that's the `NSWorkspace` flags path; verify it locally first.
+- Profile / incognito opens the wrong window → it did in 1.0 (9); fixed by the launch helper. See below.
 - Ko-fi / Sponsors in the binary → omitted from `BrowBroMAS`.
+
+### Guideline 2.1, and the demo recording
+
+1.0 (9) came back on 2026-09-14 as **Guideline 2.1 — Information Needed — New App
+Submission**, the questionnaire Apple sends a developer account with little review
+history. Nothing was wrong with the build: it asks for a screen recording plus six
+written answers (purpose and audience, set-up instructions, external services,
+regional differences, regulated industry / third-party material), *and* asks that the
+same answers go into the version's Notes field. That is why `listing.md`'s **App
+Review notes** block now answers all of it — a reply is a one-off, the Notes field
+ships with every submission.
+
+The recording is made with `packaging/mas/demo/`: `setup.sh` stages the Mac, the take
+follows the shot list in its README, `build-video.sh` compresses it, `teardown.sh` puts
+everything back. The 2026-11-02 take was driven by script rather than by hand — short
+ffmpeg segments, one per step, with the clicks placed from the accessibility tree — and
+cut together; the README notes what that needs. The staging exists because a
+maintainer's Mac is a bad film set:
+
+- every other **BrowBro copy on the disk** (the 0.1.7 DMG build, dev builds, archives)
+  registers as an http handler under `so.aca.browbro`, so the picker lists a target
+  called "BrowBro" — on video that reads as a bug. So does anything else that claims
+  http (ChatGPT, T3 Code, Playwright's Chrome for Testing). Every handler that is not a
+  known browser is unregistered from LaunchServices for the take and re-registered
+  afterwards. LaunchServices re-registers some of them within a second, so `setup.sh`
+  repeats the pass until the list holds still.
+- the **sandbox container is stashed**, so the take shows the true first run.
+- the default browser must be something other than BrowBro before the take, or
+  onboarding says "Currently: BrowBro".
+
+`LSSetDefaultHandlerForURLScheme` is a no-op on macOS 27 — the default browser can
+only be changed through `NSWorkspace.setDefaultApplication`, which always raises the
+system confirmation panel. Restoring it afterwards therefore needs a click, and
+`teardown.sh` says so rather than pretending it did it.
+
+### Chrome profiles and Private windows need the launch helper
+
+Found while recording, 2026-11-02: in 1.0 (9), picking a Chrome profile row opened
+Chrome's "Who's using Chrome?" window, and a Private row opened a normal window. The
+flags never arrived. The store build launched through
+`NSWorkspace.OpenConfiguration.arguments`, and the SDK is explicit (`NSWorkspace.h`):
+*"If the calling process is sandboxed, the value of this property is ignored."* The
+same `open -n -a "Google Chrome" --args --profile-directory=Default <url>` works from a
+shell, so this is the sandbox, not Chrome.
+
+1.0 (10) routes flagged launches through `Sources/LaunchHelper.swift`: a short shell
+script that runs `/usr/bin/open -n -a <browser> --args <flags> <url>`, which the *user*
+saves into `~/Library/Application Scripts/cloud.tiagomoraes.browbro` through a save panel,
+and which BrowBro runs with `NSUserUnixTask` — the one sanctioned way for a sandboxed app
+to run something outside its sandbox (`NSUserScriptTask.h`). The app can read that
+folder but not write it, hence the save panel, and hence `user-selected.read-write`
+instead of read-only.
+
+- The panel appears the first time a profile or private row is picked, and from
+  Settings → Launch helper. Declining still delivers the link, in the browser's normal
+  window.
+- `LaunchHelper.version` is part of the script; bump it with any change to the script
+  and older copies read as not installed, so the panel comes back.
+- The review notes explain all of this up front. Guideline 2.5.2 forbids executing code
+  that adds functionality; the defence is that the script ships in the reviewed binary,
+  the user installs it explicitly, and it only calls `open`. If review pushes back, the
+  fallback is hiding the two features under `#if APPSTORE`.
