@@ -6,6 +6,52 @@
     <description>In-app update feed for BrowBro. Each item is EdDSA-signed; see docs/UPDATES.md.</description>
     <language>en</language>
     <item>
+      <title>Version 0.1.9</title>
+      <link>https://github.com/tiagomoraes/browbro/releases/tag/v0.1.9</link>
+      <sparkle:version>9</sparkle:version>
+      <sparkle:shortVersionString>0.1.9</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <pubDate>Tue, 29 Dec 2026 14:59:20 +0000</pubDate>
+      <description><![CDATA[
+<h4>Updating from 0.1.7 or earlier</h4>
+<ul>
+<li><strong>Set BrowBro as your default browser again after updating.</strong> The app ID changed in 0.1.8, so macOS treats it as a different app. BrowBro asks you the first time it opens, and your settings come along. Launch at login needs to be turned back on in Settings.</li>
+</ul>
+<h4>Added</h4>
+<ul>
+<li><strong>Brave, Edge and Vivaldi profiles.</strong> BrowBro lists your Brave, Brave Origin, Microsoft Edge and Vivaldi profiles in the picker, next to your Chrome profiles, and opens a link in the profile you choose. Each browser has its own access row in Settings.</li>
+<li><strong>Private windows for Brave Origin.</strong></li>
+<li><strong>Custom picker keys.</strong> Give each browser or profile its own key in Settings → Picker keys. The picker shows the key and opens that target when you press it. Targets without one keep their 1–9 position.</li>
+<li><strong>Next link only.</strong> The menu-bar dropdown has a "Next link only" picker. Choose a browser or profile and the next link opens there, whatever the mode; then routing returns to normal.</li>
+<li><strong>Gentle update reminders.</strong> When a background check finds an update, the menu-bar icon gets a dot and the menu shows <strong>Update available</strong> instead of an update window opening behind your other apps. Right after launch, the update window still appears as before.</li>
+</ul>
+<h4>Removed</h4>
+<ul>
+<li><strong>⌃ (Control) as a picker trigger key.</strong> ⌃-click is a right-click on macOS, so a ⌃-click on a link opened the app's context menu and never reached BrowBro. A saved ⌃ falls back to ⌥.</li>
+</ul>
+<h4>Fixed</h4>
+<ul>
+<li><strong>Readable menu labels.</strong> Section headings, link details and shortcut hints in the menu-bar dropdown no longer disappear on a dark desktop. They use the system's label colors, which keep contrast on the menu's glass.</li>
+<li><strong>Links no longer vanish when the picker has nothing to show.</strong> If every visible target disappears (say the only one was a private window and Private Windows was switched off), the picker offers every browser instead of dropping the link.</li>
+<li><strong>Only http, https and file links are routed.</strong> Anything else is dropped before it reaches a browser, including strings a browser would read as a command-line switch.</li>
+<li><strong>Profile and private-window launches go through Launch Services</strong> in the DMG / Homebrew build too, instead of starting the browser as BrowBro's child process. A browser started this way now asks for camera and microphone under its own name.</li>
+<li><strong>Picker number keys</strong> work while ⌘ or ⇧ is still held, on the numeric keypad, and on layouts such as AZERTY.</li>
+<li><strong>Clicking a recent link in the menu always shows the picker</strong>, including in hold-a-key mode.</li>
+<li><strong>Hidden and reordered targets are remembered</strong> while they're temporarily missing (Private Windows off, Chrome folder unreadable), and a plain-click browser that's missing for the moment isn't replaced.</li>
+<li><strong>"Restore previous browser"</strong> brings back the browser that was default most recently, not the first one BrowBro ever saw.</li>
+<li><strong>The plain-click browser starts as the browser you used before BrowBro</strong>, not the alphabetically first one, and stays valid when private windows are switched off.</li>
+<li><strong>Settings and the menu refresh their status when reopened</strong>, and "x seconds ago" times keep counting.</li>
+<li><strong>Settings drag-and-drop:</strong> a cancelled drag no longer leaves a row dimmed as if hidden, and the open-hand cursor comes back after leaving a row's switch.</li>
+<li><strong>The picker header shows the port</strong> (<code>localhost:3000</code> vs <code>localhost:5173</code>).</li>
+<li><strong>Onboarding says "Previously:"</strong> once BrowBro is the default.</li>
+<li><strong>Accessibility:</strong> switches, the plain-click browser menu, the trigger-key choices and picker rows are labelled for VoiceOver, and catalog rows have Move up / Move down actions.</li>
+</ul>
+      ]]></description>
+      <enclosure url="https://github.com/tiagomoraes/browbro/releases/download/v0.1.9/BrowBro.dmg"
+                 sparkle:edSignature="EwTFEFQiI/YfD+q+dUjUXQaO3OTIjLimYzKj3cFQbpveLjL8zNcWwamsm30V4WjCNWLW7dF6TuhwA/WVyr7tCw==" length="3040459"
+                 type="application/x-apple-diskimage" />
+    </item>
+    <item>
       <title>Version 0.1.8</title>
       <link>https://github.com/tiagomoraes/browbro/releases/tag/v0.1.8</link>
       <sparkle:version>8</sparkle:version>
