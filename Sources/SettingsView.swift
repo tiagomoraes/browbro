@@ -2,8 +2,8 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
-/// BrowBro Settings: default-browser status with restore, Chrome-profile
-/// access, the picker catalog (reorder + show/hide), and behavior toggles.
+/// BrowBro Settings: default-browser status with restore, Chrome and Ardia
+/// profile access, the picker catalog (reorder + show/hide), and behavior toggles.
 struct SettingsView: View {
     @State private var catalog = TargetCatalog.shared
     #if SPARKLE
@@ -11,6 +11,9 @@ struct SettingsView: View {
     #endif
     @State private var isDefault = DefaultBrowser.isBrowBro
     @State private var chromeAccess = false
+    #if !APPSTORE
+    @State private var ardiaAccess = false
+    #endif
     @State private var working = false
 
     @AppStorage(Preferences.rememberLastKey) private var rememberLast = false
@@ -33,6 +36,11 @@ struct SettingsView: View {
                     if ChromeAccess.isChromeInstalled {
                         chromeGroup
                     }
+                    #if !APPSTORE
+                    if ArdiaProfiles.appURL != nil {
+                        ardiaGroup
+                    }
+                    #endif
                     catalogGroup
                     privateWindowsGroup
                     behaviorGroup
@@ -72,6 +80,9 @@ struct SettingsView: View {
         catalog.refresh()
         isDefault = DefaultBrowser.isBrowBro
         chromeAccess = ChromeAccess.canReadLocalState()
+        #if !APPSTORE
+        ardiaAccess = !ArdiaProfiles.load().isEmpty
+        #endif
         launchAtLogin = LoginItem.isEnabled
         // Keep the "open plain clicks in" choice pointing at a real target:
         // seed it on first run, and heal it if the saved browser vanished.
@@ -121,26 +132,48 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: Chrome profiles
+    // MARK: Browser profiles
 
     private var chromeGroup: some View {
-        SettingsGroup(title: "Chrome profiles") {
+        profileAccessGroup(
+            browser: "Chrome",
+            granted: chromeAccess,
+            grantedNote: "BrowBro reads your Chrome profiles to route links per profile.",
+            grant: grantChrome)
+    }
+
+    #if !APPSTORE
+    private var ardiaGroup: some View {
+        profileAccessGroup(
+            browser: "Ardia",
+            granted: ardiaAccess,
+            grantedNote: "The first time you pick one, macOS asks to let BrowBro control Ardia.",
+            grant: {
+                ArdiaProfiles.requestAccess()
+                refresh()
+            })
+    }
+    #endif
+
+    private func profileAccessGroup(browser: String, granted: Bool, grantedNote: String,
+                                    grant: @escaping () -> Void) -> some View {
+        SettingsGroup(title: "\(browser) profiles") {
             SettingsRow(
                 leading: {
-                    Image(systemName: chromeAccess ? "checkmark.shield" : "shield")
+                    Image(systemName: granted ? "checkmark.shield" : "shield")
                         .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(chromeAccess ? BB.success : BB.iconSecondary)
+                        .foregroundStyle(granted ? BB.success : BB.iconSecondary)
                 },
-                label: chromeAccess ? "Access granted" : "Grant access to Chrome profiles",
-                description: chromeAccess
-                    ? "BrowBro reads your Chrome profiles to route links per profile."
-                    : "BrowBro needs to read Chrome's data folder to list your profiles.",
+                label: granted ? "Access granted" : "Grant access to \(browser) profiles",
+                description: granted
+                    ? grantedNote
+                    : "BrowBro needs to read \(browser)'s data folder to list your profiles.",
                 trailing: {
-                    if chromeAccess {
-                        Button("Re-grant…") { grantChrome() }
+                    if granted {
+                        Button("Re-grant…", action: grant)
                             .buttonStyle(BBButtonStyle(variant: .ghost, size: .sm))
                     } else {
-                        Button("Grant access…") { grantChrome() }
+                        Button("Grant access…", action: grant)
                             .buttonStyle(BBButtonStyle(variant: .primary, size: .sm))
                     }
                 })
@@ -286,7 +319,7 @@ struct SettingsView: View {
     private var defaultTargetPicker: some View {
         Picker("", selection: $defaultTargetID) {
             ForEach(catalog.all) { target in
-                Text(target.name).tag(target.id)
+                Text(target.menuName).tag(target.id)
             }
         }
         .labelsHidden()
@@ -552,7 +585,7 @@ private struct CatalogRow: View {
 
     @ViewBuilder private var leading: some View {
         Group {
-            if case .chromeProfile = target.kind {
+            if target.isProfile {
                 ProfileSwatch(name: target.name, colorARGB: target.colorARGB, size: 22)
             } else {
                 AppIconChip(appURL: target.appURL, size: 22)
@@ -575,6 +608,9 @@ private struct CatalogRow: View {
         }
         if case .chromeProfile = target.kind {
             return target.subtitle.map { "Chrome · \($0)" } ?? "Chrome profile"
+        }
+        if case .ardiaProfile = target.kind {
+            return "Ardia profile"
         }
         return "Web browser"
     }
@@ -609,7 +645,7 @@ private struct PrivateOptInRow: View {
     }
 
     @ViewBuilder private var leading: some View {
-        if case .chromeProfile = base.kind {
+        if base.isProfile {
             ProfileSwatch(name: base.name, colorARGB: base.colorARGB, size: 22)
         } else {
             AppIconChip(appURL: base.appURL, size: 22)
