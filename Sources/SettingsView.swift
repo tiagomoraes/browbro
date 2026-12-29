@@ -1,16 +1,28 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import os
 
-/// BrowBro Settings: default-browser status with restore, Chrome-profile
-/// access, the picker catalog (reorder + show/hide), and behavior toggles.
+private let settingsLog = Logger(subsystem: "cloud.tiagomoraes.browbro", category: "settings")
+
+/// BrowBro Settings: default-browser status with restore, browser-profile
+/// access (Chrome, Brave, Ardia, …), the picker catalog (reorder + show/hide), and behavior toggles.
 struct SettingsView: View {
     @State private var catalog = TargetCatalog.shared
     #if SPARKLE
     @State private var updater = UpdaterController.shared
+    @State private var reminder = UpdateReminder.shared
     #endif
     @State private var isDefault = DefaultBrowser.isBrowBro
-    @State private var chromeAccess = false
+    /// Bundle ids of the Chromium browsers whose profile list is readable.
+    @State private var profileAccess: Set<String> = []
+    /// Why the last "Grant access…" didn't take, by bundle id, shown in that browser's row.
+    @State private var grantErrors: [String: String] = [:]
+    #if APPSTORE
+    @State private var helperInstalled = false
+    #else
+    @State private var ardiaAccess = false
+    #endif
     @State private var working = false
 
     @AppStorage(Preferences.rememberLastKey) private var rememberLast = false
@@ -30,9 +42,18 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: BB.padPanel) {
                     defaultBrowserGroup
-                    if ChromeAccess.isChromeInstalled {
-                        chromeGroup
+                    ForEach(ChromeAccess.installedBrowsers, id: \.bundleID) { browser in
+                        chromiumGroup(browser)
                     }
+                    #if APPSTORE
+                    if !profileAccess.isEmpty || privateWindowsEnabled {
+                        launchHelperGroup
+                    }
+                    #else
+                    if ArdiaProfiles.appURL != nil {
+                        ardiaGroup
+                    }
+                    #endif
                     catalogGroup
                     privateWindowsGroup
                     behaviorGroup
@@ -52,6 +73,10 @@ struct SettingsView: View {
         // owns the header (Settings.jsx draws its own), so claim the very top.
         .ignoresSafeArea(.container, edges: .top)
         .onAppear(perform: refresh)
+        // The window is reused: show() on an open window only brings it
+        // forward, and the user may come back from System Settings having
+        // changed the default browser or login items. Re-read on every focus.
+        .onWindowBecomesKey(perform: refresh)
     }
 
     /// The design's own window header: title beside the traffic lights, over a
@@ -69,15 +94,42 @@ struct SettingsView: View {
     }
 
     private func refresh() {
+        DefaultBrowser.capturePriorDefault()
         catalog.refresh()
+        catalogDidRefresh()
         isDefault = DefaultBrowser.isBrowBro
-        chromeAccess = ChromeAccess.canReadLocalState()
+        profileAccess = Set(ChromeAccess.installedBrowsers.filter(ChromeAccess.canReadLocalState).map(\.bundleID))
+        #if APPSTORE
+        helperInstalled = LaunchHelper.isInstalled
+        #else
+        ardiaAccess = !ArdiaProfiles.load().isEmpty
+        #endif
         launchAtLogin = LoginItem.isEnabled
-        // Keep the "open plain clicks in" choice pointing at a real target:
-        // seed it on first run, and heal it if the saved browser vanished.
-        if catalog.all.first(where: { $0.id == defaultTargetID }) == nil {
-            defaultTargetID = catalog.visible.first?.id ?? catalog.all.first?.id ?? ""
+        settingsLog.debug("status refreshed: default=\(isDefault, privacy: .public) profiles=\(profileAccess.sorted().joined(separator: ","), privacy: .public) login=\(launchAtLogin, privacy: .public)")
+    }
+
+    /// Call after every `catalog.refresh()` in this view. Seeds "open plain
+    /// clicks in" on first run with the browser that was the default before
+    /// BrowBro when it's in the catalog — that's what a plain click opening
+    /// "your default browser" means. A saved choice that is only missing for
+    /// now (Private Windows off, Chrome unreadable) is never overwritten: the
+    /// picker falls back at use time, and the row below says which browser.
+    private func catalogDidRefresh() {
+        if defaultTargetID.isEmpty, let seed = catalog.plainClickTarget() {
+            defaultTargetID = seed.id
         }
+    }
+
+    /// What a plain click opens right now, fallbacks included.
+    private var plainClickTarget: LaunchTarget? {
+        TargetCatalog.resolvePlainClick(saved: defaultTargetID,
+                                        priorDefault: DefaultBrowser.capturedPriorDefault,
+                                        all: catalog.all, visible: catalog.visible)
+    }
+
+    /// A plain-click choice is saved but not discovered at the moment.
+    private var plainClickChoiceMissing: Bool {
+        !defaultTargetID.isEmpty && !catalog.all.contains { $0.id == defaultTargetID }
     }
 
     // MARK: Default browser
@@ -121,36 +173,110 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: Chrome profiles
+    // MARK: Browser profiles
 
-    private var chromeGroup: some View {
-        SettingsGroup(title: "Chrome profiles") {
+    private func chromiumGroup(_ browser: ChromiumBrowser) -> some View {
+        profileAccessGroup(
+            browser: browser.label,
+            granted: profileAccess.contains(browser.bundleID),
+            grantedNote: "BrowBro reads your \(browser.label) profiles to route links per profile.",
+            error: grantErrors[browser.bundleID],
+            grant: { grant(browser) })
+    }
+
+    #if !APPSTORE
+    private var ardiaGroup: some View {
+        profileAccessGroup(
+            browser: "Ardia",
+            granted: ardiaAccess,
+            grantedNote: "The first time you pick one, macOS asks to let BrowBro control Ardia.",
+            grant: {
+                ArdiaProfiles.requestAccess()
+                refresh()
+            })
+    }
+    #endif
+
+    private func profileAccessGroup(browser: String, granted: Bool, grantedNote: String,
+                                    error: String? = nil,
+                                    grant: @escaping () -> Void) -> some View {
+        SettingsGroup(title: "\(browser) profiles") {
             SettingsRow(
                 leading: {
-                    Image(systemName: chromeAccess ? "checkmark.shield" : "shield")
+                    Image(systemName: error != nil ? "exclamationmark.shield"
+                          : granted ? "checkmark.shield" : "shield")
                         .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(chromeAccess ? BB.success : BB.iconSecondary)
+                        .foregroundStyle(error != nil ? BB.warning
+                                         : granted ? BB.success : BB.iconSecondary)
                 },
-                label: chromeAccess ? "Access granted" : "Grant access to Chrome profiles",
-                description: chromeAccess
-                    ? "BrowBro reads your Chrome profiles to route links per profile."
-                    : "BrowBro needs to read Chrome's data folder to list your profiles.",
+                label: granted ? "Access granted" : "Grant access to \(browser) profiles",
+                description: error ?? (granted
+                    ? grantedNote
+                    : "BrowBro needs to read \(browser)'s data folder to list your profiles."),
                 trailing: {
-                    if chromeAccess {
-                        Button("Re-grant…") { grantChrome() }
+                    if granted {
+                        Button("Re-grant…", action: grant)
                             .buttonStyle(BBButtonStyle(variant: .ghost, size: .sm))
                     } else {
-                        Button("Grant access…") { grantChrome() }
+                        Button("Grant access…", action: grant)
                             .buttonStyle(BBButtonStyle(variant: .primary, size: .sm))
                     }
                 })
         }
     }
 
-    private func grantChrome() {
-        _ = ChromeAccess.requestAccess()
+    private func grant(_ browser: ChromiumBrowser) {
+        let folder = browser.dataFolder()
+        switch ChromeAccess.requestAccess(to: browser) {
+        case .granted:
+            grantErrors[browser.bundleID] = nil
+        case .cancelled:
+            break
+        case .wrongFolder(let name):
+            // "Application Support › Google", or just "Application Support" for Edge and Vivaldi.
+            let parents = (["Application Support"] + browser.dataPath.split(separator: "/").dropLast().map(String.init))
+                .joined(separator: " › ")
+            grantErrors[browser.bundleID] = "“\(name)” isn't \(browser.label)'s folder. Choose the one named “\(folder.lastPathComponent)” in \(parents)."
+        case .unreadable:
+            grantErrors[browser.bundleID] = "That's the right folder, but BrowBro still can't read \(browser.label)'s profile list."
+        }
         refresh()
     }
+
+    #if APPSTORE
+    // MARK: Launch helper
+
+    /// Profile and private rows pass a flag to the browser, which the sandbox
+    /// can't do on its own (see LaunchHelper). Shown once either feature is in use.
+    private var launchHelperGroup: some View {
+        SettingsGroup(title: "Launch helper") {
+            SettingsRow(
+                leading: {
+                    Image(systemName: helperInstalled ? "checkmark.seal" : "terminal")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(helperInstalled ? BB.success : BB.iconSecondary)
+                },
+                label: helperInstalled ? "Launch helper installed" : "Install the launch helper",
+                description: helperInstalled
+                    ? "Profile and private-window rows open the right window."
+                    : "Profile and private-window rows need a small script you save once.",
+                trailing: {
+                    if helperInstalled {
+                        Button("Reinstall…") { installHelper() }
+                            .buttonStyle(BBButtonStyle(variant: .ghost, size: .sm))
+                    } else {
+                        Button("Install…") { installHelper() }
+                            .buttonStyle(BBButtonStyle(variant: .primary, size: .sm))
+                    }
+                })
+        }
+    }
+
+    private func installHelper() {
+        LaunchHelper.install()
+        refresh()
+    }
+    #endif
 
     // MARK: Shown in the picker
 
@@ -171,11 +297,16 @@ struct SettingsView: View {
                             target: target,
                             hidden: catalog.hidden.contains(target.id),
                             isLast: index == catalog.all.count - 1,
-                            onToggle: { catalog.toggleHidden(target.id) }
+                            onToggle: { catalog.toggleHidden(target.id) },
+                            onMove: { catalog.move(target.id, by: $0) }
                         )
                         .opacity(draggingID == target.id ? 0.4 : 1)
                         .onDrag {
                             draggingID = target.id
+                            // A drag that ends anywhere but on a row (outside
+                            // the list, Esc, another app) never reaches
+                            // performDrop; don't leave the row dimmed.
+                            DragEndWatcher.watch { draggingID = nil }
                             return NSItemProvider(object: target.id as NSString)
                         }
                         .onDrop(of: [.plainText],
@@ -203,7 +334,7 @@ struct SettingsView: View {
                 },
                 label: "Open links in private windows",
                 description: "Add picker entries that open a browser's incognito or private window.",
-                trailing: { BBSwitch(isOn: $privateWindowsEnabled) })
+                trailing: { BBSwitch(isOn: $privateWindowsEnabled, label: "Open links in private windows") })
             if privateWindowsEnabled {
                 ForEach(privateCapableBases) { base in
                     BBDivider().padding(.leading, 12)
@@ -216,7 +347,10 @@ struct SettingsView: View {
             }
         }
         .animation(BBMotion.easeOut(BBMotion.panel), value: privateWindowsEnabled)
-        .onChange(of: privateWindowsEnabled) { _, _ in catalog.refresh() }
+        .onChange(of: privateWindowsEnabled) { _, _ in
+            catalog.refresh()
+            catalogDidRefresh()
+        }
     }
 
     /// Base (non-variant) targets that can open a Private Window, in catalog order.
@@ -233,6 +367,7 @@ struct SettingsView: View {
         }
         Preferences.privateEnabledTargets = Array(enabled)
         catalog.refresh()
+        catalogDidRefresh()
     }
 
     // MARK: Behavior
@@ -241,8 +376,8 @@ struct SettingsView: View {
         SettingsGroup(title: "Behavior") {
             SettingsRow(
                 label: "Ask only when I hold a key",
-                description: "Plain clicks open your default browser. Hold \(triggerModifier.symbol) to pop the picker.",
-                trailing: { BBSwitch(isOn: $requireModifier) })
+                description: "Plain clicks open \(plainClickTarget?.name ?? "the browser you choose") right away. Hold \(triggerModifier.symbol) to pop the picker.",
+                trailing: { BBSwitch(isOn: $requireModifier, label: "Ask only when I hold a key") })
             if requireModifier {
                 BBDivider().padding(.leading, 12)
                 SettingsRow(
@@ -252,19 +387,21 @@ struct SettingsView: View {
                 BBDivider().padding(.leading, 12)
                 SettingsRow(
                     label: "Open plain clicks in",
-                    description: "The browser a link opens in when you don't hold \(triggerModifier.symbol).",
+                    description: plainClickChoiceMissing
+                        ? "Your pick isn't available right now, so plain clicks open \(plainClickTarget?.name ?? "another browser") until it's back."
+                        : "The browser a link opens in when you don't hold \(triggerModifier.symbol).",
                     trailing: { defaultTargetPicker })
             }
             BBDivider().padding(.leading, 12)
             SettingsRow(
                 label: "Remember last used",
                 description: "Pre-highlight whatever you picked last time.",
-                trailing: { BBSwitch(isOn: $rememberLast) })
+                trailing: { BBSwitch(isOn: $rememberLast, label: "Remember last used") })
             BBDivider().padding(.leading, 12)
             SettingsRow(
                 label: "Skip picker for a single target",
                 description: "If only one browser is shown, just open it.",
-                trailing: { BBSwitch(isOn: $skipSingle) })
+                trailing: { BBSwitch(isOn: $skipSingle, label: "Skip picker for a single target") })
             BBDivider().padding(.leading, 12)
             SettingsRow(
                 label: "Launch at login",
@@ -275,18 +412,23 @@ struct SettingsView: View {
                         set: { newValue in
                             try? LoginItem.set(enabled: newValue)
                             launchAtLogin = LoginItem.isEnabled
-                        }))
+                        }), label: "Launch at login")
                 })
         }
         .animation(BBMotion.easeOut(BBMotion.panel), value: requireModifier)
     }
 
     /// Native popup to choose which browser a plain click opens in (modifier
-    /// mode). Lists the whole catalog so a hidden target can still be the default.
+    /// mode). Lists the whole catalog so a hidden target can still be the default,
+    /// plus a placeholder for a saved choice that isn't discovered right now —
+    /// the selection must always have a tag, and the choice must survive.
     private var defaultTargetPicker: some View {
-        Picker("", selection: $defaultTargetID) {
+        Picker("Open plain clicks in", selection: $defaultTargetID) {
+            if plainClickChoiceMissing {
+                Text("Unavailable right now").tag(defaultTargetID)
+            }
             ForEach(catalog.all) { target in
-                Text(target.name).tag(target.id)
+                Text(target.menuName(among: catalog.all)).tag(target.id)
             }
         }
         .labelsHidden()
@@ -306,10 +448,10 @@ struct SettingsView: View {
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(BB.iconSecondary)
                 },
-                label: "Check for updates",
+                label: reminder.pendingVersion.map { "BrowBro \($0) is available" } ?? "Check for updates",
                 description: "BrowBro installs updates in place — no reinstall, no drag to Applications.",
                 trailing: {
-                    Button("Check Now") { updater.checkForUpdates() }
+                    Button(reminder.pendingVersion == nil ? "Check Now" : "Review…") { updater.checkForUpdates() }
                         .buttonStyle(BBButtonStyle(variant: .secondary, size: .sm))
                         .disabled(!updater.canCheckForUpdates)
                 })
@@ -320,7 +462,8 @@ struct SettingsView: View {
                 trailing: {
                     BBSwitch(isOn: Binding(
                         get: { updater.automaticallyChecksForUpdates },
-                        set: { updater.automaticallyChecksForUpdates = $0 }))
+                        set: { updater.automaticallyChecksForUpdates = $0 }),
+                             label: "Automatically check for updates")
                 })
         }
     }
@@ -353,7 +496,8 @@ struct SettingsView: View {
 
     /// The ask, kept quiet and last: three link rows, System-Settings style.
     /// The free option is a first-class row on purpose — no tiers, no minimums.
-    /// The Mac App Store build omits the payment links (guideline 3.1.1).
+    /// The Mac App Store build omits the payment links (guideline 3.1.1), so its
+    /// one row can't be described relative to them.
     private var supportGroup: some View {
         #if APPSTORE
         SettingsGroup(title: "Support the project") {
@@ -361,7 +505,7 @@ struct SettingsView: View {
                 symbol: "star.fill",
                 tile: Color(red: 0xEC / 255, green: 0x9A / 255, blue: 0x00 / 255),
                 label: "Star the repo",
-                description: "Free — and it helps just as much.",
+                description: "Free — and it helps more people find BrowBro.",
                 url: BBLinks.repo)
         }
         #else
@@ -519,25 +663,36 @@ private struct CatalogRow: View {
     let hidden: Bool
     let isLast: Bool
     let onToggle: () -> Void
+    /// Reorder by one slot (-1 up, +1 down): dragging has no VoiceOver or
+    /// keyboard equivalent, so the row offers these as accessibility actions.
+    let onMove: (Int) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                GripDots()
-                leading
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(target.name)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(BB.textPrimary)
-                        .lineLimit(1)
-                    Text(subtitle)
-                        .font(BBFont.caption)
-                        .foregroundStyle(BB.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                HStack(spacing: 8) {
+                    GripDots()
+                    leading
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(target.name)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(BB.textPrimary)
+                            .lineLimit(1)
+                        Text(subtitle)
+                            .font(BBFont.caption)
+                            .foregroundStyle(BB.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(target.name), \(subtitle)")
+                .accessibilityValue(hidden ? "Hidden" : "Shown")
+                .accessibilityAction(named: "Move up") { onMove(-1) }
+                .accessibilityAction(named: "Move down") { onMove(1) }
                 Spacer(minLength: 8)
-                BBSwitch(isOn: Binding(get: { !hidden }, set: { _ in onToggle() }))
+                BBSwitch(isOn: Binding(get: { !hidden }, set: { _ in onToggle() }),
+                         label: "Show \(target.name) in the picker")
             }
             .padding(EdgeInsets(top: 8, leading: 6, bottom: 8, trailing: 10))
             .opacity(hidden ? 0.55 : 1)
@@ -552,7 +707,7 @@ private struct CatalogRow: View {
 
     @ViewBuilder private var leading: some View {
         Group {
-            if case .chromeProfile = target.kind {
+            if target.isProfile {
                 ProfileSwatch(name: target.name, colorARGB: target.colorARGB, size: 22)
             } else {
                 AppIconChip(appURL: target.appURL, size: 22)
@@ -574,7 +729,12 @@ private struct CatalogRow: View {
             return "Private window"
         }
         if case .chromeProfile = target.kind {
+            // Other browsers' profiles already carry the browser name in the subtitle.
+            guard target.bundleID == ChromiumBrowser.chrome.bundleID else { return target.subtitle ?? "Profile" }
             return target.subtitle.map { "Chrome · \($0)" } ?? "Chrome profile"
+        }
+        if case .ardiaProfile = target.kind {
+            return "Ardia profile"
         }
         return "Web browser"
     }
@@ -592,7 +752,7 @@ private struct PrivateOptInRow: View {
         HStack(spacing: 8) {
             leading
             VStack(alignment: .leading, spacing: 1) {
-                Text(base.name)
+                Text(base.menuName)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(BB.textPrimary)
                     .lineLimit(1)
@@ -603,13 +763,14 @@ private struct PrivateOptInRow: View {
                     .truncationMode(.tail)
             }
             Spacer(minLength: 8)
-            BBSwitch(isOn: Binding(get: { enabled }, set: { _ in onToggle() }))
+            BBSwitch(isOn: Binding(get: { enabled }, set: { _ in onToggle() }),
+                     label: "Add \(base.menuName) \(dialect) to the picker")
         }
         .padding(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 10))
     }
 
     @ViewBuilder private var leading: some View {
-        if case .chromeProfile = base.kind {
+        if base.isProfile {
             ProfileSwatch(name: base.name, colorARGB: base.colorARGB, size: 22)
         } else {
             AppIconChip(appURL: base.appURL, size: 22)
@@ -634,9 +795,10 @@ private struct GripDots: View {
     }
 }
 
-// MARK: - Modifier segmented control (⌘ ⌥ ⌃ ⇧)
+// MARK: - Modifier segmented control (⌘ ⌥ ⇧)
 // The trigger-key chooser for "ask only when I hold a key". Styled from the
 // tokens so the on-state reads as BrowBro Blue, not the system accent.
+// No ⌃: Control-click is a secondary click, so the link never arrives.
 
 private struct ModifierPicker: View {
     @Binding var selection: TriggerModifier
@@ -663,10 +825,16 @@ private struct ModifierPicker: View {
                         }
                 }
                 .buttonStyle(.plain)
+                // The glyph alone reads as a symbol name, and the selected
+                // segment is only told apart by color.
+                .accessibilityLabel(mod.name)
+                .accessibilityAddTraits(on ? .isSelected : [])
                 .cursor(.pointingHand)
                 .help(mod.name)
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Trigger key")
         .animation(BBMotion.easeOut(BBMotion.instant), value: selection)
     }
 }
@@ -763,11 +931,41 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 }
 
+/// Ends a catalog drag that never reaches `performDrop` — released outside the
+/// list or over another app, or cancelled with Esc. SwiftUI reports none of
+/// those, so this watches the hardware instead: once the primary button is up,
+/// the drag is over, whatever happened to it.
+@MainActor
+private enum DragEndWatcher {
+    private static var task: Task<Void, Never>?
+
+    static func watch(onEnd: @escaping @MainActor () -> Void) {
+        task?.cancel()
+        task = Task { @MainActor in
+            while NSEvent.pressedMouseButtons & 1 != 0 {
+                try? await Task.sleep(for: .milliseconds(100))
+                if Task.isCancelled { return }
+            }
+            onEnd()
+        }
+    }
+}
+
 /// Live reorder while dragging over rows.
 private struct CatalogDropDelegate: DropDelegate {
     let targetID: String
     @Binding var draggingID: String?
     let catalog: TargetCatalog
+
+    /// Only reorders that started in this list: a drag of ours carries one of
+    /// the catalog's target ids and has set `draggingID` (cleared when it ends).
+    /// Text dragged in from anywhere else has neither.
+    func validateDrop(info: DropInfo) -> Bool {
+        guard let draggingID, info.hasItemsConforming(to: [.plainText]) else { return false }
+        return MainActor.assumeIsolated {
+            catalog.all.contains { $0.id == draggingID }
+        }
+    }
 
     func dropEntered(info: DropInfo) {
         guard let draggingID, draggingID != targetID else { return }

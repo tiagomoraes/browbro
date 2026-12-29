@@ -3,10 +3,12 @@
 <plist version="1.0">
 <dict>
   <!--
-    Minimal hardened-runtime entitlements for notarization. BrowBro receives
-    kAEGetURL Apple Events and launches browsers via LaunchServices; neither
-    needs a special entitlement. Add keys here only if a future feature does
-    (e.g. com.apple.security.automation.apple-events to script another app).
+    Minimal hardened-runtime entitlements for notarization. Receiving
+    kAEGetURL and launching browsers via LaunchServices need none.
   -->
+  <!-- Sending Apple Events: opens links in a chosen Ardia profile (ADR-0002).
+       Without it the hardened runtime refuses them before macOS even asks. -->
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
 </dict>
 </plist>

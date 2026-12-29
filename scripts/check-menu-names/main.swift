@@ -7,32 +7,34 @@ func check(_ name: String, _ got: String, _ expect: String) {
     if got != expect { failures += 1 }
 }
 
-func target(_ id: String, _ name: String, _ app: String, _ kind: LaunchTarget.Kind) -> LaunchTarget {
-    LaunchTarget(id: id, name: name, subtitle: nil, appURL: URL(fileURLWithPath: "/Applications/\(app).app"),
-                 bundleID: "", kind: kind, colorARGB: nil)
+func target(_ id: String, _ name: String, _ bundleID: String, _ kind: LaunchTarget.Kind) -> LaunchTarget {
+    LaunchTarget(id: id, name: name, subtitle: nil, appURL: URL(fileURLWithPath: "/Applications/Browser.app"),
+                 bundleID: bundleID, kind: kind, colorARGB: nil)
 }
 
-let chrome = target("com.google.Chrome", "Google Chrome", "Google Chrome", .browser)
-let chromeWork = target("chrome:Default", "Work", "Google Chrome", .chromeProfile(directory: "Default"))
-let chromeHome = target("chrome:Profile 1", "Home", "Google Chrome", .chromeProfile(directory: "Profile 1"))
-let braveWork = target("brave:Default", "Work", "Brave Browser", .chromeProfile(directory: "Default"))
+let chromeID = ChromiumBrowser.chrome.bundleID, braveID = ChromiumBrowser.brave.bundleID
+let chrome = target("app:com.google.Chrome", "Google Chrome", chromeID, .browser)
+let chromeWork = target("chrome:Default", "Work", chromeID, .chromeProfile(directory: "Default"))
+let chromeHome = target("chrome:Profile 1", "Home", chromeID, .chromeProfile(directory: "Profile 1"))
+let braveWork = target("brave:Default", "Work", braveID, .chromeProfile(directory: "Default"))
+let ardiaWork = target("ardia:x", "Work", "com.ardia.browser", .ardiaProfile(id: "x"))
 
-// Chrome only: every name is unique, so no name changes.
-let chromeOnly = [chrome, chromeWork, chromeHome]
-check("unique profile keeps its name", chromeWork.menuName(among: chromeOnly), "Work")
-check("browser keeps its name", chrome.menuName(among: chromeOnly), "Google Chrome")
+// The same profile name in three browsers: each names its browser, Chrome's stays bare.
+let mixed = [chrome, chromeWork, chromeHome, braveWork, ardiaWork]
+check("browser", chrome.menuName(among: mixed), "Google Chrome")
+check("Chrome profile", chromeWork.menuName(among: mixed), "Work")
+check("other Chrome profile", chromeHome.menuName(among: mixed), "Home")
+check("Brave profile", braveWork.menuName(among: mixed), "Work (Brave)")
+check("Ardia profile", ardiaWork.menuName(among: mixed), "Work (Ardia)")
 
-// Chrome and Brave both have "Work".
-let both = chromeOnly + [braveWork]
-check("Chrome Work names its browser", chromeWork.menuName(among: both), "Work (Google Chrome)")
-check("Brave Work names its browser", braveWork.menuName(among: both), "Work (Brave Browser)")
-check("other profile keeps its name", chromeHome.menuName(among: both), "Home")
-
-// Two Chrome profiles named "Work": the profile folder tells them apart.
-let chromeWork2 = target("chrome:Profile 2", "Work", "Google Chrome", .chromeProfile(directory: "Profile 2"))
-let twins = both + [chromeWork2]
-check("Chrome Work twin 1", chromeWork.menuName(among: twins), "Work (Google Chrome, Default)")
-check("Chrome Work twin 2", chromeWork2.menuName(among: twins), "Work (Google Chrome, Profile 2)")
-check("Brave Work with Chrome twins", braveWork.menuName(among: twins), "Work (Brave Browser)")
+// Two profiles of one browser with one name: the profile folder tells them apart.
+let chromeWork2 = target("chrome:Profile 2", "Work", chromeID, .chromeProfile(directory: "Profile 2"))
+let braveWork2 = target("brave:Profile 1", "Work", braveID, .chromeProfile(directory: "Profile 1"))
+let twins = mixed + [chromeWork2, braveWork2]
+check("Chrome twin 1", chromeWork.menuName(among: twins), "Work (Default)")
+check("Chrome twin 2", chromeWork2.menuName(among: twins), "Work (Profile 2)")
+check("Brave twin", braveWork2.menuName(among: twins), "Work (Brave) (Profile 1)")
+check("no twin", chromeHome.menuName(among: twins), "Home")
+check("every name is unique", String(Set(twins.map { $0.menuName(among: twins) }).count), String(twins.count))
 
 exit(failures == 0 ? 0 : 1)
