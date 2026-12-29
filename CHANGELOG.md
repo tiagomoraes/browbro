@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-29
+
 ### Added
 
 - **Brave, Edge and Vivaldi profiles.** BrowBro lists your Brave, Brave Origin, Microsoft
@@ -202,7 +204,8 @@ yet notarized, so the first launch needs a manual "Open Anyway" (see the release
 - Marketing website (static, in `site/`) published to GitHub Pages at browbro.tiagomoraes.cloud.
 - Project scaffolding: Gitflow branching model, contribution guidelines, issue/PR templates.
 
-[Unreleased]: https://github.com/tiagomoraes/browbro/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/tiagomoraes/browbro/compare/v0.1.9...HEAD
+[0.1.9]: https://github.com/tiagomoraes/browbro/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/tiagomoraes/browbro/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/tiagomoraes/browbro/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/tiagomoraes/browbro/compare/v0.1.5...v0.1.6
