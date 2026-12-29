@@ -13,6 +13,8 @@ private let kGetURLDirectObject = AEKeyword(0x2D2D_2D2D)
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        // Before anything reads preferences, including a link that launched us.
+        LegacySettings.importIfNeeded()
         // Register early so a link that *launched* us is still delivered.
         NSAppleEventManager.shared().setEventHandler(
             self,
