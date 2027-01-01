@@ -277,6 +277,12 @@ await test("held blank tab: one click gives one link, the hold uses it up", asyn
   await onButton(`open("", "_blank"); open("https://attack.example/other")`);
   await click(...at.btn);
 }, [], { browserOpens: "https://attack.example/other" });
+await test("held blank tab: a plain written page first, then the URL", async () => {
+  await onButton(`const w = open("", "_blank"); w.document.write("<p>Loading...</p>"); w.document.close();
+    setTimeout(() => { w.location.href = "https://ok.example/after-loading"; }, 100)`);
+  await click(...at.btn);
+  await evaluate("new Promise((r) => setTimeout(r, 300))");
+}, ["https://ok.example/after-loading"]);
 await test("no click: a page event that claims a held tab", js(`document.dispatchEvent(new CustomEvent("browbro:open", { cancelable: true, detail: JSON.stringify(["https://attack.example/held", "", "", null, true]) }))`), []);
 await test("no click: a blank tab, then a navigation", js(`const w = open("", "_blank"); if (w) w.location.href = "https://attack.example/blank-no-click"`), []);
 

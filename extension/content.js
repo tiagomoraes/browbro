@@ -97,7 +97,7 @@ function writtenRefreshURL(html) {
   return meta ? refreshURL(meta.getAttribute("content") ?? "") : null;
 }
 
-// A blank tab is held only if it takes the click. Its first navigation then goes to BrowBro however
+// A blank tab is held only if it takes the click. Its first link then goes to BrowBro however
 // late it comes, once per held tab. Only this isolated world counts them: a page event with no click
 // finds none, and a second navigation finds none left.
 let heldTabs = 0;
@@ -113,9 +113,9 @@ document.addEventListener("browbro:open", (e) => {
   }
   const href = written ? writtenRefreshURL(html) : url;
   const link = decideOpen(href, target, features, document.baseURI);
-  const pass = fromHeldTab === true && heldTabs > 0; // Used up even when the link is not caught.
+  if (!link) return; // No link yet (for example a written page with no refresh): a held tab keeps its pass.
+  const pass = fromHeldTab === true && heldTabs > 0;
   if (pass) heldTabs--;
-  if (!link) return;
   if (!pass && !take()) return log("not caught: no click left");
   e.preventDefault();
   handOff(link, { rel: /noreferrer/i.test(features) ? "noreferrer" : "", referrerPolicy: "" });
