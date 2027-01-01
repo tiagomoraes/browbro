@@ -76,12 +76,12 @@ struct BrowserScript {
     func open(_ url: URL, match: CGRect?, display: CGRect) throws {
         let link = NSAppleEventDescriptor(string: url.absoluteString)
         let chromium = family == .chromium
-        if let id = Self.pick(try windows(), match: match) {
-            let key = chromium ? NSAppleEventDescriptor(string: id) : NSAppleEventDescriptor(int32: Int32(id) ?? 0)
-            let window = Self.object("cwin", form: "ID  ", key)
+        if let id = Self.pick(try windows(), match: match), let window = try confirmed(id, match: match) {
             let tabs = Self.object(chromium ? "CrTb" : "bTab", form: "indx", Self.every, from: window)
             // The tab is made with the link in it: the link is delivered, also with no reference back.
-            let tab = try make(chromium ? "CrTb" : "bTab", at: tabs, with: [chromium ? "URL " : "pURL": link])
+            var tab: NSAppleEventDescriptor?
+            guard try delivered({ tab = try make(chromium ? "CrTb" : "bTab", at: tabs, with: [chromium ? "URL " : "pURL": link]) })
+            else { return }
             if !chromium {
                 afterDelivery("select the tab") {
                     guard let tab else { throw Self.noReference }
@@ -92,7 +92,8 @@ struct BrowserScript {
         } else if chromium {
             guard let window = try make("cwin", at: nil, with: [:]) else { throw Self.noReference }
             do {
-                try set(Self.property("URL ", of: Self.property("acTa", of: window)), to: link)
+                guard try delivered({ try set(Self.property("URL ", of: Self.property("acTa", of: window)), to: link) })
+                else { return }
             } catch {
                 // The caller opens the link: close the empty window.
                 _ = try? send("core", "clos", ["----": window])
@@ -100,13 +101,39 @@ struct BrowserScript {
             }
             afterDelivery("place the window") { try set(Self.property("pbnd", of: window), to: Self.list(display)) }
         } else {
-            _ = try make("docu", at: nil, with: ["pURL": link])
+            guard try delivered({ _ = try make("docu", at: nil, with: ["pURL": link]) }) else { return }
             afterDelivery("place the window") {
                 try set(Self.property("pbnd", of: Self.object("cwin", form: "indx", NSAppleEventDescriptor(int32: 1))),
                         to: Self.list(display))
             }
         }
         afterDelivery("activate") { try send("misc", "actv", [:]) }
+    }
+
+    /// Sends the event that carries the link. False when it timed out: the browser
+    /// can still run it, so it counts as delivered and the caller does not open the
+    /// link a second time (a browser that never runs it loses the link). Any other
+    /// error means not delivered: it throws, and the caller opens the link.
+    private func delivered(_ send: () throws -> Void) throws -> Bool {
+        do {
+            try send()
+            return true
+        } catch let error as NSError where error.domain == NSOSStatusErrorDomain && error.code == Int(errAETimeout) {
+            launchLog.error("script: the link event timed out; counted as delivered, no more steps")
+            return false
+        }
+    }
+
+    /// The window with `id`, if its own bounds are `match` and it is a normal
+    /// window. The list in `windows()` comes from separate events: a window that
+    /// comes to the front between them can get another window's bounds and mode.
+    private func confirmed(_ id: String, match: CGRect?) throws -> NSAppleEventDescriptor? {
+        let chromium = family == .chromium
+        let key = chromium ? NSAppleEventDescriptor(string: id) : NSAppleEventDescriptor(int32: Int32(id) ?? 0)
+        let window = Self.object("cwin", form: "ID  ", key)
+        guard let bounds = try getOne(Self.property("pbnd", of: window)).flatMap(Self.rect), bounds == match else { return nil }
+        if chromium, try getOne(Self.property("mode", of: window))?.stringValue != "normal" { return nil }
+        return window
     }
 
     /// Runs a step after the link is delivered. It logs an error and does not
@@ -140,6 +167,10 @@ struct BrowserScript {
         let reply = try send("core", "getd", ["----": object])
         guard let list = reply.paramDescriptor(forKeyword: Self.code("----")), list.numberOfItems > 0 else { return [] }
         return (1...list.numberOfItems).compactMap { list.atIndex($0) }
+    }
+
+    private func getOne(_ object: NSAppleEventDescriptor) throws -> NSAppleEventDescriptor? {
+        try send("core", "getd", ["----": object]).paramDescriptor(forKeyword: Self.code("----"))
     }
 
     private func set(_ object: NSAppleEventDescriptor, to value: NSAppleEventDescriptor) throws {

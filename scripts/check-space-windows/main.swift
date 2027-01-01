@@ -123,8 +123,9 @@ expectRect("rectangle reply", BrowserScript.rect(qdrt), CGRect(x: 50, y: 60, wid
 expectRect("list round trip", BrowserScript.rect(BrowserScript.list(displayA)), displayA)
 expectRect("not bounds", BrowserScript.rect(NSAppleEventDescriptor(string: "x")), nil)
 
-// The events that `open` sends to a fake browser with one normal window, with bounds `a`.
-// `fail` is the step that throws, as a timeout does. With `noReference`, "make" replies with no object.
+// The events that `open` sends to a fake browser with one normal window, with bounds `a` in the list.
+// `fail` is the step that throws: a timeout with `timeout`, else another error. With `noReference`,
+// "make" replies with no object. `own` is what the window says for itself, read by its ID.
 // A throw makes the caller open the link again, so `open` may throw only before the link is delivered.
 func code(_ s: String) -> FourCharCode { s.utf8.reduce(0) { $0 << 8 | FourCharCode($1) } }
 func name(_ c: FourCharCode) -> String {
@@ -134,8 +135,12 @@ func name(_ c: FourCharCode) -> String {
 func step(_ event: NSAppleEventDescriptor) -> String {
     switch name(event.eventID) {
     case "crel": "make " + name(event.paramDescriptor(forKeyword: code("kocl"))!.typeCodeValue)
-    case "getd", "setd": name(event.eventID) + " "
-        + name(event.paramDescriptor(forKeyword: code("----"))!.forKeyword(code("seld"))!.typeCodeValue)
+    case "getd", "setd":
+        name(event.eventID) + " "
+            + name(event.paramDescriptor(forKeyword: code("----"))!.forKeyword(code("seld"))!.typeCodeValue)
+            // A read of one window by its ID, not of every window.
+            + (name(event.eventID) == "getd" && event.paramDescriptor(forKeyword: code("----"))!
+                .forKeyword(code("from"))?.forKeyword(code("form"))?.enumCodeValue == code("ID  ") ? " of window" : "")
     case let id: id
     }
 }
@@ -151,14 +156,17 @@ func one(_ item: NSAppleEventDescriptor) -> NSAppleEventDescriptor {
     return list
 }
 func expectSent(_ label: String, _ family: BrowserScript.Family, match: CGRect?, fail: String? = nil,
-                noReference: Bool = false, throws want: Bool, _ steps: [String]) {
+                timeout: Bool = false, noReference: Bool = false, own: (bounds: CGRect, mode: String) = (a, "normal"),
+                throws want: Bool, _ steps: [String]) {
     var script = BrowserScript(processIdentifier: 1, family: family)
     var sent: [String] = []
     script.sendEvent = { event in
         let s = step(event)
         sent.append(s)
-        if s == fail { throw NSError(domain: NSOSStatusErrorDomain, code: Int(errAETimeout)) }
+        if s == fail { throw NSError(domain: NSOSStatusErrorDomain, code: Int(timeout ? errAETimeout : procNotFound)) }
         switch s {
+        case "getd pbnd of window": return reply(BrowserScript.list(own.bounds))
+        case "getd mode of window": return reply(NSAppleEventDescriptor(string: own.mode))
         case "getd ID": return reply(one(NSAppleEventDescriptor(string: "7")))
         case "getd pbnd": return reply(one(BrowserScript.list(a)))
         case "getd mode": return reply(one(NSAppleEventDescriptor(string: "normal")))
@@ -173,29 +181,30 @@ func expectSent(_ label: String, _ family: BrowserScript.Family, match: CGRect?,
     if !ok { failures += 1 }
 }
 let chromeGet = ["getd ID", "getd pbnd", "getd mode"], safariGet = ["getd ID", "getd pbnd"]
+let chromeOwn = ["getd pbnd of window", "getd mode of window"], safariOwn = ["getd pbnd of window"]
+let chromeNew = ["make cwin", "setd URL", "setd pbnd", "actv"]
 expectSent("Chromium window: link, raise, activate", .chromium, match: a, throws: false,
-           chromeGet + ["make CrTb", "setd pidx", "actv"])
+           chromeGet + chromeOwn + ["make CrTb", "setd pidx", "actv"])
 expectSent("Chromium window: raise fails after delivery, no throw", .chromium, match: a, fail: "setd pidx",
-           throws: false, chromeGet + ["make CrTb", "setd pidx", "actv"])
+           throws: false, chromeGet + chromeOwn + ["make CrTb", "setd pidx", "actv"])
 expectSent("Chromium window: activate fails after delivery, no throw", .chromium, match: a, fail: "actv",
-           throws: false, chromeGet + ["make CrTb", "setd pidx", "actv"])
+           throws: false, chromeGet + chromeOwn + ["make CrTb", "setd pidx", "actv"])
 expectSent("Chromium window: tab made with no reference, no throw", .chromium, match: a, noReference: true,
-           throws: false, chromeGet + ["make CrTb", "setd pidx", "actv"])
+           throws: false, chromeGet + chromeOwn + ["make CrTb", "setd pidx", "actv"])
 expectSent("Chromium window: new tab fails, throws", .chromium, match: a, fail: "make CrTb",
-           throws: true, chromeGet + ["make CrTb"])
+           throws: true, chromeGet + chromeOwn + ["make CrTb"])
 expectSent("window list fails, throws", .chromium, match: a, fail: "getd ID", throws: true, ["getd ID"])
-expectSent("Chromium new window: link, place, activate", .chromium, match: nil, throws: false,
-           chromeGet + ["make cwin", "setd URL", "setd pbnd", "actv"])
+expectSent("Chromium new window: link, place, activate", .chromium, match: nil, throws: false, chromeGet + chromeNew)
 expectSent("Chromium new window: place fails after delivery, no throw", .chromium, match: nil, fail: "setd pbnd",
-           throws: false, chromeGet + ["make cwin", "setd URL", "setd pbnd", "actv"])
+           throws: false, chromeGet + chromeNew)
 expectSent("Chromium new window: URL fails, empty window closed, throws", .chromium, match: nil, fail: "setd URL",
            throws: true, chromeGet + ["make cwin", "setd URL", "clos"])
 expectSent("Chromium new window with no reference: no link, throws", .chromium, match: nil, noReference: true,
            throws: true, chromeGet + ["make cwin"])
 expectSent("Safari window: select tab fails after delivery, no throw", .safari, match: a, fail: "setd cTab",
-           throws: false, safariGet + ["make bTab", "setd cTab", "setd pidx", "actv"])
+           throws: false, safariGet + safariOwn + ["make bTab", "setd cTab", "setd pidx", "actv"])
 expectSent("Safari window: tab made with no reference, no throw", .safari, match: a, noReference: true,
-           throws: false, safariGet + ["make bTab", "setd pidx", "actv"])
+           throws: false, safariGet + safariOwn + ["make bTab", "setd pidx", "actv"])
 expectSent("Safari new document: place fails after delivery, no throw", .safari, match: nil, fail: "setd pbnd",
            throws: false, safariGet + ["make docu", "setd pbnd", "actv"])
 expectSent("Safari new document with no reference, no throw", .safari, match: nil, noReference: true,
@@ -208,6 +217,32 @@ expectTrue("visible Space is off by default", !Preferences.openInCurrentSpace)
 defaults.set(true, forKey: Preferences.openInCurrentSpaceKey)
 expectTrue("a saved on stays on", Preferences.openInCurrentSpace)
 defaults.removeObject(forKey: Preferences.openInCurrentSpaceKey)
+
+// The list comes from three events: a window that came to the front in between can get another
+// window's bounds and mode. The picked window must confirm both by its own ID.
+expectSent("list out of step: the picked window is incognito by its ID, new window", .chromium, match: a,
+           own: (a, "incognito"), throws: false, chromeGet + chromeOwn + chromeNew)
+expectSent("list out of step: the picked window has other bounds by its ID, new window", .chromium, match: a,
+           own: (b, "normal"), throws: false, chromeGet + ["getd pbnd of window"] + chromeNew)
+expectSent("Safari list out of step: other bounds by its ID, new document", .safari, match: a,
+           own: (b, "normal"), throws: false, safariGet + safariOwn + ["make docu", "setd pbnd", "actv"])
+expectSent("reading the picked window fails, throws", .chromium, match: a, fail: "getd pbnd of window",
+           throws: true, chromeGet + ["getd pbnd of window"])
+
+// A timed-out event still runs in the browser: the event with the link counts as delivered (no throw,
+// no more steps). A timeout before the link, or any other error, throws: the caller opens the link.
+expectSent("Chromium window: the link event times out, delivered, no throw", .chromium, match: a, fail: "make CrTb",
+           timeout: true, throws: false, chromeGet + chromeOwn + ["make CrTb"])
+expectSent("Chromium new window: the URL event times out, window kept, no throw", .chromium, match: nil,
+           fail: "setd URL", timeout: true, throws: false, chromeGet + ["make cwin", "setd URL"])
+expectSent("Chromium new window: the window event times out before the link, throws", .chromium, match: nil,
+           fail: "make cwin", timeout: true, throws: true, chromeGet + ["make cwin"])
+expectSent("Safari window: the link event times out, delivered, no throw", .safari, match: a, fail: "make bTab",
+           timeout: true, throws: false, safariGet + safariOwn + ["make bTab"])
+expectSent("Safari new document: the link event times out, delivered, no throw", .safari, match: nil,
+           fail: "make docu", timeout: true, throws: false, safariGet + ["make docu"])
+expectSent("window list times out, throws", .chromium, match: a, fail: "getd ID", timeout: true, throws: true,
+           ["getd ID"])
 
 // Real window list: print, do not assert (the windows on this Mac vary).
 print("live active display frame =", SpaceWindows.activeDisplayFrame().map { "\($0)" } ?? "nil")
