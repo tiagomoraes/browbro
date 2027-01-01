@@ -2,6 +2,9 @@
 import Foundation
 import CoreGraphics
 import CoreServices
+import os
+
+private let launchLog = Logger(subsystem: "cloud.tiagomoraes.browbro", category: "launch")
 
 /// Opens a link in a chosen browser window through Apple Events (Automation).
 /// BrowBro asks for Automation only when the user turns on "Open the link on a
@@ -57,6 +60,10 @@ struct BrowserScript {
 
     let family: Family
     private let target: NSAppleEventDescriptor
+    /// Sends an event and returns the reply. The self-check replaces it.
+    var sendEvent: (NSAppleEventDescriptor) throws -> NSAppleEventDescriptor = {
+        try $0.sendEvent(options: [.waitForReply, .neverInteract], timeout: 10)
+    }
 
     init(processIdentifier: pid_t, family: Family) {
         self.family = family
@@ -65,6 +72,7 @@ struct BrowserScript {
 
     /// Opens `url` in the window that `pick` chooses for `match`, or else in a
     /// new window that fills `display`. Rects use top-left global coordinates.
+    /// Throws only when the link is not delivered: the caller then opens it another way.
     func open(_ url: URL, match: CGRect?, display: CGRect) throws {
         let link = NSAppleEventDescriptor(string: url.absoluteString)
         let chromium = family == .chromium
@@ -72,20 +80,47 @@ struct BrowserScript {
             let key = chromium ? NSAppleEventDescriptor(string: id) : NSAppleEventDescriptor(int32: Int32(id) ?? 0)
             let window = Self.object("cwin", form: "ID  ", key)
             let tabs = Self.object(chromium ? "CrTb" : "bTab", form: "indx", Self.every, from: window)
+            // The tab is made with the link in it: the link is delivered, also with no reference back.
             let tab = try make(chromium ? "CrTb" : "bTab", at: tabs, with: [chromium ? "URL " : "pURL": link])
-            if !chromium { try set(Self.property("cTab", of: window), to: tab) }
-            try set(Self.property("pidx", of: window), to: NSAppleEventDescriptor(int32: 1))
+            if !chromium {
+                afterDelivery("select the tab") {
+                    guard let tab else { throw Self.noReference }
+                    try set(Self.property("cTab", of: window), to: tab)
+                }
+            }
+            afterDelivery("raise the window") { try set(Self.property("pidx", of: window), to: NSAppleEventDescriptor(int32: 1)) }
         } else if chromium {
-            let window = try make("cwin", at: nil, with: [:])
-            try set(Self.property("URL ", of: Self.property("acTa", of: window)), to: link)
-            try set(Self.property("pbnd", of: window), to: Self.list(display))
+            guard let window = try make("cwin", at: nil, with: [:]) else { throw Self.noReference }
+            do {
+                try set(Self.property("URL ", of: Self.property("acTa", of: window)), to: link)
+            } catch {
+                // The caller opens the link: close the empty window.
+                _ = try? send("core", "clos", ["----": window])
+                throw error
+            }
+            afterDelivery("place the window") { try set(Self.property("pbnd", of: window), to: Self.list(display)) }
         } else {
             _ = try make("docu", at: nil, with: ["pURL": link])
-            try set(Self.property("pbnd", of: Self.object("cwin", form: "indx", NSAppleEventDescriptor(int32: 1))),
-                    to: Self.list(display))
+            afterDelivery("place the window") {
+                try set(Self.property("pbnd", of: Self.object("cwin", form: "indx", NSAppleEventDescriptor(int32: 1))),
+                        to: Self.list(display))
+            }
         }
-        try send("misc", "actv", [:])
+        afterDelivery("activate") { try send("misc", "actv", [:]) }
     }
+
+    /// Runs a step after the link is delivered. It logs an error and does not
+    /// throw: the caller would open the link a second time.
+    private func afterDelivery(_ step: String, _ run: () throws -> Void) {
+        do {
+            try run()
+        } catch {
+            launchLog.error("script: link delivered, could not \(step, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private static let noReference = NSError(domain: NSOSStatusErrorDomain, code: Int(errAEEventFailed),
+                                             userInfo: [NSLocalizedDescriptionKey: "no reference to the new element"])
 
     /// Every window, front to back. Safari windows have no mode: they count as normal.
     func windows() throws -> [Window] {
@@ -112,8 +147,9 @@ struct BrowserScript {
     }
 
     /// Makes an element; `at` is the element list it goes to the end of.
+    /// Nil when the browser made it but sent no reference to it.
     private func make(_ type: String, at elements: NSAppleEventDescriptor?,
-                      with properties: [String: NSAppleEventDescriptor]) throws -> NSAppleEventDescriptor {
+                      with properties: [String: NSAppleEventDescriptor]) throws -> NSAppleEventDescriptor? {
         var parameters: [String: NSAppleEventDescriptor?] = [
             "kocl": NSAppleEventDescriptor(typeCode: Self.code(type)), "prdt": Self.record(properties)]
         if let elements {
@@ -121,11 +157,7 @@ struct BrowserScript {
                 "kobj": elements, "kpos": NSAppleEventDescriptor(enumCode: Self.code("end ")),
             ]).coerce(toDescriptorType: typeInsertionLoc))
         }
-        let reply = try send("core", "crel", parameters)
-        guard let made = reply.paramDescriptor(forKeyword: Self.code("----")) else {
-            throw NSError(domain: NSOSStatusErrorDomain, code: Int(errAEEventFailed))
-        }
-        return made
+        return try send("core", "crel", parameters).paramDescriptor(forKeyword: Self.code("----"))
     }
 
     @discardableResult
@@ -138,7 +170,7 @@ struct BrowserScript {
             guard let value else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(errAECoercionFail)) }
             event.setParam(value, forKeyword: Self.code(key))
         }
-        let reply = try event.sendEvent(options: [.waitForReply, .neverInteract], timeout: 10)
+        let reply = try sendEvent(event)
         if let status = reply.paramDescriptor(forKeyword: Self.code("errn"))?.int32Value, status != 0 {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(status),
                           userInfo: [NSLocalizedDescriptionKey: reply.paramDescriptor(forKeyword: Self.code("errs"))?.stringValue ?? ""])
