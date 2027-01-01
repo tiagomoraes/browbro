@@ -16,13 +16,21 @@ window-controls-overlay). It catches:
   `<meta http-equiv="refresh">` or a `location` change), as Closure's `goog.window.open` does
   for `noreferrer` links (Gmail).
 
+It takes a link only during a real click (mouse, or Enter on a link), and at most one link
+per click: the browser must report user activation (`navigator.userActivation.isActive`), and
+the click must be a trusted event in that frame or in a same-origin child frame, at most 5 s
+old. Anything else (a page script with no click, a second link from the same click) is left to
+the browser, with its popup blocker.
+
 When BrowBro does not answer, the browser opens the link as it does without the extension.
 
 ## Install (unpacked)
 
-1. Install and start BrowBro (direct build, not the App Store build). At each
-   launch it writes the native host manifest `cloud.tiagomoraes.browbro.json` into the
-   `NativeMessagingHosts` folder of each Chromium browser that has run once.
+1. Install and start BrowBro (direct build, not the App Store build). Turn on
+   Settings → Web app links → "Catch links from web app windows" (off by default). BrowBro
+   then writes the native host manifest `cloud.tiagomoraes.browbro.json` into the
+   `NativeMessagingHosts` folder of each Chromium browser that has run once, again at each
+   launch. Turned off, it removes the manifests it wrote.
    If a browser has never run, start it once, then restart BrowBro so it writes the manifest.
 2. Open `chrome://extensions` (Brave: `brave://extensions`), turn on Developer mode,
    click "Load unpacked" and select this folder.
@@ -54,7 +62,11 @@ prefix `[browbro]`, marks pages and shows a toolbar badge.
 
 ## Check
 
-`node extension/decide.test.js` checks which links are caught.
+- `node extension/decide.test.js` checks which links are caught.
+- `CHROME=<Chrome for Testing or Chromium binary> node extension/e2e.test.mjs` runs the extension in a
+  real app window with a temporary profile, trusted clicks and keys, and a fake native host. It
+  shows a small browser window for about a minute.
+- `scripts/check-link-host.sh` checks the setting: no manifest when off, only BrowBro's own removed.
 
 ## Chrome Web Store
 

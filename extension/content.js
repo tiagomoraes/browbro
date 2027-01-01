@@ -15,6 +15,28 @@ if (debug && window === window.top) {
     log("window type:", chrome.runtime.lastError?.message ?? r?.windowType);
   });
 }
+// The page can send browbro:open, call window.open or a.click() at any time, but it cannot make a
+// trusted click or user activation. So a link is taken only during a real click, once (takeGesture).
+// A click in a same-origin child frame also counts for its ancestors: their handlers can open its links.
+// The key is a property of this isolated world: page scripts cannot see or set it.
+const GESTURE = "browbroGesture";
+function onTrustedClick(e) {
+  if (!e.isTrusted || e.button > 1) return;
+  const gesture = { at: Date.now(), used: false };
+  for (let w = window; ; w = w.parent) {
+    try {
+      w[GESTURE] = gesture;
+    } catch {
+      break; // A cross-origin ancestor.
+    }
+    if (w === w.parent) break;
+  }
+}
+// Capture phase on window: before the page's own handlers.
+addEventListener("click", onTrustedClick, true);
+addEventListener("auxclick", onTrustedClick, true);
+const take = () => takeGesture(window[GESTURE], navigator.userActivation.isActive, Date.now());
+
 // `from` has the rel and referrerPolicy of the original link.
 function handOff(link, from) {
   // The browser's own behaviour: a detached link keeps rel and referrer policy, and window listeners never see its click.
@@ -55,8 +77,9 @@ function onClick(e) {
   // An absent target attribute falls back to <base target>; an empty one does not.
   const target = a.hasAttribute("target") ? a.getAttribute("target") : document.querySelector("base[target]")?.target ?? "";
   const link = decideClick(e, { href, target, download: a.getAttribute("download") }, location.href, window === window.top);
-  log("link click", href, "target:", target || "(none)", "caught:", !!link);
-  if (!link) return;
+  const taken = !!link && take();
+  log("link click", href, "target:", target || "(none)", "caught:", taken, link && !taken ? "(no click left)" : "");
+  if (!taken) return;
   e.preventDefault();
   handOff(link, { rel: a.getAttribute("rel") || "", referrerPolicy: a.getAttribute("referrerpolicy") || "" });
 }
@@ -74,6 +97,7 @@ document.addEventListener("browbro:open", (e) => {
   const href = html === undefined ? url : metaRefreshURL(html);
   const link = decideOpen(href, target, features, document.baseURI);
   if (!link) return;
+  if (!take()) return log("not caught: no click left");
   e.preventDefault();
   handOff(link, { rel: /noreferrer/i.test(features) ? "noreferrer" : "", referrerPolicy: "" });
 });

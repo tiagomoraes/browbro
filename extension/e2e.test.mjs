@@ -1,0 +1,303 @@
+// End-to-end check of the extension in a real Chromium app window, with trusted input.
+// Needs Chrome for Testing or Chromium (branded Chrome does not load unpacked extensions from the command line),
+// for example from `npx @puppeteer/browsers install chrome@stable`:
+//   CHROME="/path/to/Google Chrome for Testing" node extension/e2e.test.mjs [extension folder]
+// It starts the browser with a new temporary profile, a fake native messaging host, and local test pages
+// (127.0.0.1 and, for cross-origin frames, localhost). It signs in nowhere and loads nothing from the web.
+// "Taken" means the extension's service worker logged the link (DEBUG is on in a temporary copy).
+import { spawn } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, mkdirSync, existsSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const chrome = process.env.CHROME;
+if (!chrome) throw new Error("Set CHROME to a Chrome for Testing or Chromium binary.");
+const source = resolve(process.argv[2] ?? dirname(fileURLToPath(import.meta.url)));
+const ID = "bgppbdpkeegpijkmddkaoekjmpppgdbj"; // From the key in manifest.json.
+const work = mkdtempSync(join(tmpdir(), "browbro-e2e-"));
+const ext = join(work, "extension");
+cpSync(source, ext, { recursive: true });
+writeFileSync(join(ext, "debug.js"), "const DEBUG = true;\n");
+
+// Fake host: answers ok, so a taken link opens nowhere.
+const profile = join(work, "profile");
+mkdirSync(join(profile, "NativeMessagingHosts"), { recursive: true });
+const host = join(work, "host.mjs");
+writeFileSync(host, `#!${process.execPath}
+process.stdin.once("readable", () => {
+  const body = Buffer.from('{"ok":true}');
+  const head = Buffer.alloc(4); head.writeUInt32LE(body.length);
+  process.stdout.write(Buffer.concat([head, body]), () => process.exit(0));
+});
+`);
+chmodSync(host, 0o755);
+// Chromium reads it from the profile folder.
+writeFileSync(join(profile, "NativeMessagingHosts", "cloud.tiagomoraes.browbro.json"),
+  JSON.stringify({ name: "cloud.tiagomoraes.browbro", description: "test", path: host, type: "stdio", allowed_origins: [`chrome-extension://${ID}/`] }));
+
+// Test pages. /p?case=<name> gets the page of that case; /f is a frame page.
+const pages = {
+  // Links and buttons at fixed places, so clicks can aim without reading the layout.
+  main: `<style>body{margin:0} .x{position:absolute;left:10px;width:300px;height:30px;display:block}</style>
+<a class=x id=blank style="top:10px" href="https://ok.example/blank" target=_blank>blank</a>
+<a class=x id=plain style="top:50px" href="/same">plain</a>
+<button class=x id=btn style="top:90px">button</button>
+<a class=x id=sentinel style="top:130px" target=_blank>sentinel</a>
+<input class=x id=text style="top:170px">
+<iframe id=frame style="position:absolute;left:10px;top:210px;width:320px;height:80px;border:0"></iframe>`,
+  frame: `<style>body{margin:0}</style><a id=flink style="position:absolute;left:0;top:0;width:300px;height:30px;display:block" href="https://ok.example/frame" target=_blank>frame link</a>
+<script>if (location.search === "?auto") addEventListener("message", () => open("https://attack.example/frame"));</script>`,
+};
+const server = createServer((req, res) => {
+  const url = new URL(req.url, "http://x");
+  res.setHeader("content-type", "text/html");
+  if (url.pathname === "/f") return res.end(pages.frame);
+  res.end(`<!doctype html><title>${url.searchParams.get("case") ?? ""}</title>${pages.main}`);
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const port = server.address().port;
+const origin = `http://127.0.0.1:${port}`;
+const otherOrigin = `http://localhost:${port}`;
+
+// --use-mock-keychain: a new profile otherwise waits on a keychain prompt and loads no page.
+const browser = spawn(chrome, [
+  `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "--disable-search-engine-choice-screen",
+  `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--remote-debugging-port=0",
+  "--disable-features=DialMediaRouteProvider", "--window-size=400,400", `--app=${origin}/p`,
+], { stdio: "ignore" });
+process.on("exit", () => {
+  browser.kill();
+  rmSync(work, { recursive: true, force: true });
+});
+
+// DevTools protocol over the browser's WebSocket.
+let wsURL;
+for (let i = 0; i < 100 && !wsURL; i++) {
+  await new Promise((r) => setTimeout(r, 100));
+  const file = join(profile, "DevToolsActivePort");
+  if (existsSync(file)) {
+    const [p, path] = readFileSync(file, "utf8").split("\n");
+    if (path) wsURL = `ws://127.0.0.1:${p}${path}`;
+  }
+}
+if (!wsURL) throw new Error("the browser did not start");
+const ws = new WebSocket(wsURL);
+await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+let nextId = 0;
+const pending = new Map();
+const listeners = new Set();
+ws.onmessage = ({ data }) => {
+  const m = JSON.parse(data);
+  if (m.id && pending.has(m.id)) {
+    const { resolve: ok, reject } = pending.get(m.id);
+    pending.delete(m.id);
+    m.error ? reject(new Error(JSON.stringify(m.error))) : ok(m.result);
+  } else for (const l of listeners) l(m);
+};
+const send = (method, params = {}, sessionId) =>
+  new Promise((ok, reject) => {
+    const id = ++nextId;
+    pending.set(id, { resolve: ok, reject });
+    ws.send(JSON.stringify({ id, method, params, sessionId }));
+  });
+const until = (pred, ms = 5000, what = "an event") =>
+  new Promise((ok, fail) => {
+    const l = (m) => { const v = pred(m); if (v) { listeners.delete(l); clearTimeout(t); ok(v); } };
+    const t = setTimeout(() => { listeners.delete(l); fail(new Error(`timeout waiting for ${what}`)); }, ms);
+    listeners.add(l);
+  });
+
+// The service worker log: "link from tab <id> <url>" per taken link, in order.
+const taken = [];
+const newTabs = new Map(); // Pages outside the test origin, by target id: tabs the browser opened.
+const attached = new Set();
+listeners.add((m) => {
+  if (process.env.TRACE && /^Target\.(target|detached|attached)/.test(m.method ?? "")) console.log("TRACE", m.method, m.params.targetInfo?.type ?? "", m.params.targetInfo?.url ?? m.params.targetId ?? "");
+  if (m.method === "Runtime.consoleAPICalled") {
+    if (process.env.TRACE) console.log("LOG", m.params.args.map((a) => a.value ?? "").join(" "));
+    const text = m.params.args.map((a) => a.value ?? "").join(" ");
+    const hit = /link from tab \S+ (\S+)/.exec(text);
+    if (hit) taken.push(hit[1]);
+  }
+  if (m.method === "Target.targetCreated" || m.method === "Target.targetInfoChanged") {
+    const t = m.params.targetInfo;
+    if (t.type === "service_worker" && t.url.startsWith(`chrome-extension://${ID}/`) && !attached.has(t.targetId)) {
+      attached.add(t.targetId);
+      send("Target.attachToTarget", { targetId: t.targetId, flatten: true }).then(({ sessionId }) => send("Runtime.enable", {}, sessionId));
+    }
+    if (t.type === "page" && !t.url.startsWith(origin) && (m.method === "Target.targetCreated" || newTabs.has(t.targetId))) newTabs.set(t.targetId, t.url);
+  }
+});
+await send("Target.setDiscoverTargets", { discover: true });
+let app;
+for (let i = 0; i < 50 && !app; i++) {
+  app = (await send("Target.getTargets")).targetInfos.find((t) => t.type === "page" && t.url.startsWith(origin));
+  if (!app) await new Promise((r) => setTimeout(r, 100));
+}
+const { sessionId: page } = await send("Target.attachToTarget", { targetId: app.targetId, flatten: true });
+await send("Page.enable", {}, page);
+await send("Runtime.enable", {}, page);
+if (process.env.TRACE) {
+  // Logs of cross-origin frames (their own targets).
+  listeners.add((m) => m.method === "Target.attachedToTarget" && m.sessionId === page && send("Runtime.enable", {}, m.params.sessionId));
+  await send("Target.setAutoAttach", { autoAttach: true, flatten: true, waitForDebuggerOnStart: false }, page);
+}
+await until(() => attached.size > 0, 10000, "the extension's service worker");
+
+const evaluate = async (expression) => {
+  const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: false }, page);
+  if (r.exceptionDetails) throw new Error(`${expression}: ${JSON.stringify(r.exceptionDetails)}`);
+  return r.result.value;
+};
+async function load(name, frame) {
+  const loaded = until((m) => m.method === "Page.loadEventFired" && m.sessionId === page, 5000, "page load");
+  await send("Page.navigate", { url: `${origin}/p?case=${name}` }, page);
+  await loaded;
+  if (frame) {
+    await evaluate(`new Promise((ok) => { const f = document.getElementById("frame"); f.onload = ok; f.src = ${JSON.stringify(frame)}; })`);
+    // A new cross-origin frame gets clicks only once it has been drawn.
+    await evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
+  }
+  // The content script marks the page (DEBUG) and the page is an app window.
+  const ready = await evaluate(`document.documentElement.dataset.browbro && matchMedia("(display-mode: standalone)").matches`);
+  if (!ready) throw new Error("the extension does not run in an app window");
+}
+// Trusted input: the same events a real mouse and keyboard send.
+async function click(x, y, { button = "left", modifiers = 0 } = {}) {
+  const buttons = { left: 1, middle: 4 }[button];
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, page);
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button, buttons, clickCount: 1, modifiers }, page);
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button, buttons: 0, clickCount: 1, modifiers }, page);
+}
+const at = { blank: [100, 25], plain: [100, 65], btn: [100, 105], sentinel: [100, 145], text: [100, 185], frame: [100, 225] };
+async function key(k, code, keyCode, text) {
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: keyCode, text }, page);
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: keyCode }, page);
+}
+// A real click on a _blank link that the extension takes. Once it is in the log, anything
+// the case itself made the extension take is in the log before it.
+let sentinels = 0;
+async function settle() {
+  const url = `https://sentinel.example/${++sentinels}`;
+  await evaluate(`document.getElementById("sentinel").href = ${JSON.stringify(url)}`);
+  await click(...at.sentinel);
+  await until(() => taken.includes(url), 5000, `the sentinel ${url}`);
+  return taken.splice(0, taken.indexOf(url) + 1).slice(0, -1);
+}
+const waitTaken = (url) => until(() => taken.includes(url), 5000, `${url} taken`).catch(() => {});
+const waitTab = (url) => until(() => [...newTabs.values()].includes(url), 5000, `a browser tab for ${url}`).then(() => true, () => false);
+
+const results = [];
+async function test(name, run, expect, { frame, browserOpens } = {}) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+  taken.length = 0;
+  newTabs.clear();
+  let got;
+  let opened;
+  try {
+    await load(name, frame);
+    await run();
+    if (expect[0]) await waitTaken(expect[0]);
+    got = await settle();
+    if (browserOpens) opened = await waitTab(browserOpens);
+  } catch (err) {
+    got = [`error: ${err.message}`];
+  }
+  const ok = JSON.stringify(got) === JSON.stringify(expect) && (!browserOpens || opened);
+  results.push(ok);
+  console.log(ok ? "ok  " : "FAIL", name, ok ? "" : `(taken ${JSON.stringify(got)}, expected ${JSON.stringify(expect)}${browserOpens ? `, browser tab: ${opened}` : ""})`);
+  for (const targetId of newTabs.keys()) await send("Target.closeTarget", { targetId }).catch(() => {});
+}
+const js = (s) => () => evaluate(s);
+const onButton = (body) => evaluate(`document.getElementById("btn").addEventListener("click", (e) => { ${body} })`);
+const frameSrc = (o) => `${o}/f`;
+
+// The review's three cases: page script, no click. None may reach BrowBro.
+await test("no click: a hand-made browbro:open event",
+  js(`document.dispatchEvent(new CustomEvent("browbro:open", { cancelable: true, detail: JSON.stringify(["https://attack.example/event", "", ""]) }))`), []);
+await test("no click: window.open(url)", js(`void open("https://attack.example/open")`), []);
+await test("no click: a.click() on a _blank link",
+  js(`const a = document.createElement("a"); a.href = "https://attack.example/aclick"; a.target = "_blank"; document.body.append(a); a.click()`), []);
+await test("no click: typing in a field, then window.open(url)", async () => {
+  await evaluate(`document.getElementById("text").focus()`);
+  await key("a", "KeyA", 65, "a");
+  if (!(await evaluate("navigator.userActivation.isActive"))) throw new Error("typing gave no activation");
+  await evaluate(`void open("https://attack.example/typing")`);
+}, []);
+await test("no click: the page sets the gesture in its own world", js(`window.browbroGesture = { at: Date.now(), used: false }; void open("https://attack.example/forged")`), []);
+
+// Real clicks.
+await test("real click on a _blank link", () => click(...at.blank), ["https://ok.example/blank"]);
+await test("Enter on a focused _blank link", async () => {
+  await evaluate(`document.getElementById("blank").focus()`);
+  await key("Enter", "Enter", 13, "\r");
+}, ["https://ok.example/blank"]);
+await test("middle click on a link", () => click(...at.plain, { button: "middle" }), [`${origin}/same`]);
+await test("Cmd-click on a link", () => click(...at.plain, { modifiers: 4 }), [`${origin}/same`]);
+await test("two links from one click: BrowBro takes the first, the browser opens the second", async () => {
+  await onButton(`open("https://ok.example/first"); open("https://ok.example/second")`);
+  await click(...at.btn);
+}, ["https://ok.example/first"], { browserOpens: "https://ok.example/second" });
+await test("one click, then a second window.open later: not taken", async () => {
+  await onButton(`open("https://ok.example/first"); setTimeout(() => open("https://attack.example/later"), 50)`);
+  await click(...at.btn);
+  await evaluate("new Promise((r) => setTimeout(r, 200))");
+}, ["https://ok.example/first"]);
+// What the fix cannot stop: during a real click the page chooses the one link.
+await test("limit: the page sends its own browbro:open during a real click", async () => {
+  await onButton(`document.dispatchEvent(new CustomEvent("browbro:open", { cancelable: true, detail: JSON.stringify(["https://page.example/choice", "", ""]) }))`);
+  await click(...at.btn);
+}, ["https://page.example/choice"]);
+
+// Frames.
+await test("cross-origin frame: window.open with no click", async () => {
+  await send("Runtime.evaluate", { expression: "1" }, page); // The frame runs its own script below.
+  await evaluate(`document.getElementById("frame").contentWindow.postMessage("x", "*")`);
+}, [], { frame: `${frameSrc(otherOrigin)}?auto` });
+await test("cross-origin frame: a real click on its link", () => click(...at.frame), ["https://ok.example/frame"], { frame: frameSrc(otherOrigin) });
+await test("cross-origin frame clicked, then the top page calls window.open", async () => {
+  await click(at.frame[0], at.frame[1] + 45); // In the frame, below its link.
+  if (!(await evaluate("navigator.userActivation.isActive"))) throw new Error("the frame click gave the top page no activation");
+  await evaluate(`void open("https://attack.example/top-after-frame-click")`);
+}, [], { frame: frameSrc(otherOrigin) });
+await test("same-origin frame: the parent's handler opens the link (message frame)", async () => {
+  await evaluate(`document.getElementById("frame").contentDocument.addEventListener("click", (e) => { e.preventDefault(); open("https://www.google.com/url?q=https://ok.example/msg"); })`);
+  await click(...at.frame);
+}, ["https://www.google.com/url?q=https://ok.example/msg"], { frame: frameSrc(origin) });
+
+// How Gmail opens links, rebuilt on a local page (see the PR for what real Gmail does).
+const gmailURL = "https://www.google.com/url?q=https://ok.example/article&source=gmail&ust=1&usg=x";
+await test("Gmail-style: a _blank anchor to google.com/url", async () => {
+  await evaluate(`const a = document.getElementById("blank"); a.href = ${JSON.stringify(gmailURL)}; a.rel = "noreferrer"`);
+  await click(...at.blank);
+}, [gmailURL]);
+await test("Gmail-style: mousedown swaps the href for its data-saferedirecturl", async () => {
+  await evaluate(`const a = document.getElementById("blank"); a.dataset.saferedirecturl = ${JSON.stringify(gmailURL)};
+    a.addEventListener("mousedown", () => { a.href = a.dataset.saferedirecturl; })`);
+  await click(...at.blank);
+}, [gmailURL]);
+await test("Gmail-style: the click handler opens a blank tab and writes a meta refresh (goog.window.open, noreferrer)", async () => {
+  await evaluate(`document.getElementById("blank").addEventListener("click", (e) => {
+    e.preventDefault();
+    const w = open("", "_blank", "");
+    const u = ${JSON.stringify(gmailURL)}.replace(/&/g, "&amp;");
+    w.document.write('<meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0; url=' + u + '">');
+    w.document.close();
+  })`);
+  await click(...at.blank);
+}, [gmailURL]);
+await test("Gmail-style: the click handler calls window.open(url, _blank)", async () => {
+  await evaluate(`document.getElementById("blank").addEventListener("click", (e) => { e.preventDefault(); open(${JSON.stringify(gmailURL)}, "_blank"); })`);
+  await click(...at.blank);
+}, [gmailURL]);
+await test("Gmail-style: a _blank link in a srcdoc message frame", async () => {
+  await evaluate(`new Promise((ok) => { const f = document.getElementById("frame"); f.onload = ok;
+    f.srcdoc = '<style>body{margin:0}</style><a style="display:block;width:300px;height:30px" target=_blank href="${gmailURL}">msg</a>'; })`);
+  await click(...at.frame);
+}, [gmailURL]);
+
+const failed = results.filter((r) => !r).length;
+console.log(failed ? `e2e: ${failed} of ${results.length} failed` : `e2e: all ${results.length} checks passed`);
+process.exit(failed ? 1 : 0);

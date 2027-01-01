@@ -58,8 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = UpdaterController.shared
         #endif
         #if !APPSTORE
-        // Lets the browser extension in extension/ hand over links from web app windows.
-        LinkHostInstaller.install()
+        // Writes or removes the native host manifest for extension/, per Settings → Web app links.
+        LinkHostInstaller.sync()
         #endif
 
         // Guided first run: transparent, reversible default-browser takeover.

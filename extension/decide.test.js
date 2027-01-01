@@ -1,12 +1,21 @@
 // Self-check for decide.js. Run: node extension/decide.test.js
 const assert = require("node:assert/strict");
-const { decideClick, decideOpen, opensBlankTab, metaRefreshURL } = require("./decide.js");
+const { takeGesture, decideClick, decideOpen, opensBlankTab, metaRefreshURL } = require("./decide.js");
 
 const base = "https://mail.example.com/inbox";
 const click = (over = {}) => ({ button: 0, altKey: false, metaKey: false, ctrlKey: false, shiftKey: false, ...over });
 const a = (href, target = "", download = null) => ({ href, target, download });
 const same = (url) => ({ url, newTab: false });
 const tab = (url) => ({ url, newTab: true });
+
+// A link needs a real click: one per click, while the activation lasts.
+assert.equal(takeGesture(undefined, true, 1000), false, "no click yet");
+const gesture = { at: 1000, used: false };
+assert.equal(takeGesture(gesture, false, 1000), false, "no user activation");
+assert.equal(gesture.used, false, "a refused link does not use the click");
+assert.equal(takeGesture(gesture, true, 1200), true, "the first link of a click");
+assert.equal(takeGesture(gesture, true, 1300), false, "a second link of the same click");
+assert.equal(takeGesture({ at: 1000, used: false }, true, 6001), false, "typing kept the activation, the click is old");
 
 // Plain clicks: only another site from the top frame.
 assert.deepEqual(decideClick(click(), a("https://news.example.org/x"), base, true), same("https://news.example.org/x"));

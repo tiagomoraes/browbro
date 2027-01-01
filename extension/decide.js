@@ -24,6 +24,15 @@ function decideClick(e, a, base, isTop) {
   return null;
 }
 
+// A link may leave for BrowBro only during a real click, and only one link per click.
+// `gesture` is { at, used } from the last trusted click, or undefined. `active` is navigator.userActivation.isActive.
+// Typing keeps the activation alive, so the click itself must also be recent: 5 s, as long as Chrome's activation lasts.
+function takeGesture(gesture, active, now) {
+  if (!gesture || gesture.used || !active || now - gesture.at > 5000) return false;
+  gesture.used = true;
+  return true;
+}
+
 // A window.open call asks for a new tab: no named target, no window features (those ask for a popup window).
 function opensNewTab(target, features) {
   if (target && target.toLowerCase() !== "_blank") return false;
@@ -58,4 +67,4 @@ function decodeEntities(text) {
   );
 }
 
-if (typeof module !== "undefined") module.exports = { decideClick, decideOpen, opensBlankTab, metaRefreshURL };
+if (typeof module !== "undefined") module.exports = { takeGesture, decideClick, decideOpen, opensBlankTab, metaRefreshURL };

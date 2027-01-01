@@ -22,6 +22,7 @@ struct SettingsView: View {
     @State private var helperInstalled = false
     #else
     @State private var ardiaAccess = false
+    @AppStorage(Preferences.webAppLinksKey) private var webAppLinks = false
     #endif
     @State private var working = false
 
@@ -58,6 +59,9 @@ struct SettingsView: View {
                     catalogGroup
                     quickKeysGroup
                     privateWindowsGroup
+                    #if !APPSTORE
+                    webAppLinksGroup
+                    #endif
                     behaviorGroup
                     #if SPARKLE
                     updatesGroup
@@ -388,6 +392,27 @@ struct SettingsView: View {
         catalog.refresh()
         catalogDidRefresh()
     }
+
+    #if !APPSTORE
+    // MARK: Web app links
+
+    /// Lets the "BrowBro App Links" browser extension hand over links from
+    /// installed web app windows (`LinkHostInstaller`).
+    private var webAppLinksGroup: some View {
+        SettingsGroup(title: "Web app links") {
+            SettingsRow(
+                leading: {
+                    Image(systemName: "macwindow.on.rectangle")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(BB.iconSecondary)
+                },
+                label: "Catch links from web app windows",
+                description: "Lets the BrowBro App Links extension send links from installed web apps in Chrome, Brave, Edge and Vivaldi to BrowBro. Adds a small file to each browser's folder.",
+                trailing: { BBSwitch(isOn: $webAppLinks, label: "Catch links from web app windows") })
+        }
+        .onChange(of: webAppLinks) { _, on in LinkHostInstaller.sync(enabled: on) }
+    }
+    #endif
 
     // MARK: Behavior
 
