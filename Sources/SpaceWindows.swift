@@ -27,18 +27,22 @@ enum SpaceWindows {
     /// The plan for a browser. `display` limits the search to one display's
     /// visible frame (top-left global coordinates); nil means every display.
     /// `prefer` is the active display: its frontmost browser window wins.
-    static func plan(bundleID: String, display: CGRect?, prefer: CGRect?) -> Plan {
+    /// `profiles` is how many profiles the browser has (see the other `plan`).
+    static func plan(bundleID: String, display: CGRect?, prefer: CGRect?, profiles: Int) -> Plan {
         plan(all: windowList([.optionAll, .excludeDesktopElements]),
              onScreen: windowList([.optionOnScreenOnly, .excludeDesktopElements]),
-             pids: pids(of: bundleID), display: display, prefer: prefer)
+             pids: pids(of: bundleID), display: display, prefer: prefer, profiles: profiles)
     }
 
     /// `all` is in the window server's front-to-back order; `onScreen` holds the
     /// windows of the visible Space on each display.
     /// shortcut: assumes the browser's first window in that order is the one it
     /// opens links in; verify with the multi-display test checklist.
+    /// All profiles of a Chromium browser share one process, and no public API
+    /// tells a window's profile: with `profiles` other than 1, open as usual.
     static func plan(all: [[String: Any]], onScreen: [[String: Any]],
-                     pids: Set<pid_t>, display: CGRect?, prefer: CGRect? = nil) -> Plan {
+                     pids: Set<pid_t>, display: CGRect?, prefer: CGRect? = nil, profiles: Int = 1) -> Plan {
+        guard profiles == 1 else { return .asIs }
         let windows = all.filter { isBrowserWindow($0, pids: pids) }
         let visibleIDs = Set(onScreen.compactMap(id))
         let visible = windows.filter { window in

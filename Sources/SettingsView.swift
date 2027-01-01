@@ -31,7 +31,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.triggerModifierKey) private var triggerModifier: TriggerModifier = .option
     @AppStorage(Preferences.defaultTargetKey) private var defaultTargetID = ""
     @AppStorage(Preferences.privateWindowsEnabledKey) private var privateWindowsEnabled = false
-    @AppStorage(Preferences.openInCurrentSpaceKey) private var openInCurrentSpace = true
+    @AppStorage(Preferences.openInCurrentSpaceKey) private var openInCurrentSpace = false
     @AppStorage(Preferences.currentDisplayOnlyKey) private var currentDisplayOnly = false
     @State private var automationHint = false
     /// Counts switch changes, so a late Automation answer cannot undo a newer one.
@@ -430,7 +430,17 @@ struct SettingsView: View {
             SettingsRow(
                 label: "Open the link on a currently visible Space",
                 description: Self.visibleSpaceDescription,
-                trailing: { BBSwitch(isOn: $openInCurrentSpace, label: "Open the link on a currently visible Space") })
+                trailing: {
+                    BBSwitch(isOn: Binding(
+                        get: { openInCurrentSpace },
+                        set: { newValue in
+                            openInCurrentSpace = newValue
+                            automationRequest += 1
+                            #if !APPSTORE
+                            if newValue { askForAutomation(displayOnly: false) }
+                            #endif
+                        }), label: "Open the link on a currently visible Space")
+                })
             #if !APPSTORE
             BBDivider().padding(.leading, 12)
             SettingsRow(
@@ -443,7 +453,7 @@ struct SettingsView: View {
                             currentDisplayOnly = newValue
                             automationHint = false
                             automationRequest += 1
-                            if newValue { askForAutomation() }
+                            if newValue { askForAutomation(displayOnly: true) }
                         }), label: "Only on the current display")
                     .disabled(!openInCurrentSpace)
                 })
@@ -475,11 +485,12 @@ struct SettingsView: View {
     }
 
     #if !APPSTORE
-    /// Asks for Automation for each shown, running, scriptable browser. If every
-    /// one is refused and no shown scriptable browser is stopped, turns "Only on
-    /// the current display" off and shows the hint.
-    /// A browser that is not running is asked on its first link.
-    private func askForAutomation() {
+    /// Asks for Automation for each shown, running, scriptable browser: a link
+    /// never asks. For "Only on the current display": if every one is refused and
+    /// no shown scriptable browser is stopped, turns it off and shows the hint.
+    /// A browser that is not running cannot be asked: turn the switch off and on
+    /// again once it runs.
+    private func askForAutomation(displayOnly: Bool) {
         let scriptable = Set(catalog.visible.map(\.bundleID)).filter { BrowserScript.family(of: $0) != nil }
         let running = scriptable.filter { !SpaceWindows.pids(of: $0).isEmpty }
         guard !running.isEmpty else { return }
@@ -491,7 +502,7 @@ struct SettingsView: View {
                 DispatchQueue.main.sync { request == automationRequest } && BrowserScript.mayControl($0, ask: true)
             }.contains(true)
             DispatchQueue.main.async {
-                guard request == automationRequest else { return }
+                guard displayOnly, request == automationRequest else { return }
                 currentDisplayOnly = granted || anyStopped
                 automationHint = !(granted || anyStopped)
             }
@@ -502,7 +513,7 @@ struct SettingsView: View {
     #if APPSTORE
     private static let visibleSpaceDescription = "Use a browser window you can see, or open a new one, so macOS does not switch desktops."
     #else
-    private static let visibleSpaceDescription = "Use a browser window you can see, or open a new one, so macOS does not switch desktops. Prefers a window on the current display; asks once to control each browser."
+    private static let visibleSpaceDescription = "Use a browser window you can see, or open a new one, so macOS does not switch desktops. Prefers a window on the current display: turning it on asks to control each open browser."
     #endif
 
     /// Native popup to choose which browser a plain click opens in (modifier

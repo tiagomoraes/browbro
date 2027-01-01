@@ -9,14 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Open the link on a currently visible Space** (on by default). If the browser's
+- **Open the link on a currently visible Space** (off by default). If the browser's
   last-used window is on a hidden desktop, BrowBro uses a browser window you can
   see, or opens a new window (Chromium and Firefox browsers), so macOS does not
   switch desktops. When BrowBro may control the browser (Automation), it opens the
-  link in a specific visible window: a window on the display of the frontmost
-  window comes first, also when the browser would use a window on another display.
-  BrowBro asks once per browser for Automation, at the first link that needs it
-  (direct build only).
+  link in a specific visible, normal (not incognito) window: a window on the display
+  of the frontmost window comes first, also when the browser would use a window on
+  another display. Turning the setting on asks for Automation for each open browser
+  (direct build only). A Chromium browser with more than one profile opens links as
+  usual: its profiles share one process, so BrowBro cannot tell their windows apart.
 - **Only on the current display** (off by default; asks to control your browsers
   only when you turn it on). Limits the search to the display of the frontmost
   window and opens a new window on that display. Works with Chromium-based browsers

@@ -91,14 +91,15 @@ enum BrowserLauncher {
             flags.append(privateFlag)
         }
         guard Preferences.openInCurrentSpace else { return open(url, target: target, flags: flags) }
+        let profiles = profileCount(target.bundleID)
         #if APPSTORE
         let displayOnly = false  // No Automation in the sandbox.
         #else
         let displayOnly = Preferences.currentDisplayOnly
         #endif
         let active = SpaceWindows.activeDisplayFrame()
-        let plan = SpaceWindows.plan(bundleID: target.bundleID, display: displayOnly ? active : nil, prefer: active)
-        launchLog.log("\(target.id, privacy: .public): plan \(String(describing: plan), privacy: .public), display only \(displayOnly, privacy: .public), active display \(active.map { "\($0)" } ?? "none", privacy: .public)")
+        let plan = SpaceWindows.plan(bundleID: target.bundleID, display: displayOnly ? active : nil, prefer: active, profiles: profiles)
+        launchLog.log("\(target.id, privacy: .public): plan \(String(describing: plan), privacy: .public), profiles \(profiles, privacy: .public), display only \(displayOnly, privacy: .public), active display \(active.map { "\($0)" } ?? "none", privacy: .public)")
         if plan == .asIs { return open(url, target: target, flags: flags) }
         func fallback(_ plan: SpaceWindows.Plan) {
             launchLog.log("\(target.id, privacy: .public): fallback for \(String(describing: plan), privacy: .public), \(flags.isEmpty ? "no flags" : "flags", privacy: .public)")
@@ -109,16 +110,23 @@ enum BrowserLauncher {
         }
         #if !APPSTORE
         // Scripts cannot pick a Chrome profile or a private window: those use flags.
-        if flags.isEmpty, BrowserScript.family(of: target.bundleID) != nil, let display = active {
+        if flags.isEmpty, let family = BrowserScript.family(of: target.bundleID), let display = active,
+           let pid = NSRunningApplication.runningApplications(withBundleIdentifier: target.bundleID).first?.processIdentifier {
             scriptQueue.async {
-                // macOS asks once per browser; after an answer it does not ask again.
-                let allowed = BrowserScript.mayControl(target.bundleID, ask: true)
-                // The user can switch Spaces while the prompt is open: plan again.
+                // Settings asks for Automation when the user turns the feature on; a link never asks.
+                let allowed = BrowserScript.mayControl(target.bundleID, ask: false)
                 let now = allowed
-                    ? SpaceWindows.plan(bundleID: target.bundleID, display: displayOnly ? display : nil, prefer: display)
+                    ? SpaceWindows.plan(bundleID: target.bundleID, display: displayOnly ? display : nil, prefer: display, profiles: profiles)
                     : plan
-                let opened = allowed && now != .asIs
-                    && BrowserScript.open(url, in: target.bundleID, match: now.match, display: display)
+                var opened = false
+                if allowed, now != .asIs {
+                    do {
+                        try BrowserScript(processIdentifier: pid, family: family).open(url, match: now.match, display: display)
+                        opened = true
+                    } catch {
+                        launchLog.error("\(target.id, privacy: .public): script failed: \(error.localizedDescription, privacy: .public)")
+                    }
+                }
                 launchLog.log("\(target.id, privacy: .public): Automation \(allowed ? "allowed" : "not allowed", privacy: .public), plan now \(String(describing: now), privacy: .public), script \(opened ? "opened the link" : "not used or failed", privacy: .public)")
                 if !opened { DispatchQueue.main.async { fallback(now) } }
             }
@@ -144,10 +152,23 @@ enum BrowserLauncher {
     }
 
     #if !APPSTORE
-    /// Apple Events wait for the browser and the consent prompt: keep them off
-    /// the main thread, one at a time (NSAppleScript is not thread-safe).
+    /// Apple Events wait for the browser's reply: keep them off the main thread,
+    /// one link at a time.
     private static let scriptQueue = DispatchQueue(label: "browbro.browser-script", qos: .userInitiated)
     #endif
+
+    /// All profiles of a Chromium browser share one process, so `SpaceWindows`
+    /// cannot tell whose window it sees. The number of profiles BrowBro reads
+    /// (0 when it cannot read them, as for Chrome Beta or Opera); 1 for other browsers.
+    @MainActor
+    private static func profileCount(_ bundleID: String) -> Int {
+        if let browser = ChromiumBrowser.withBundleID(bundleID) {
+            return ChromeProfiles.load(from: ChromeAccess.localStateURL(browser)).count
+        }
+        // PrivateWindow lists the Chromium and the Firefox families.
+        let flag = PrivateWindow.capability(for: bundleID)?.flag
+        return flag == nil || flag == "--private-window" ? 1 : 0
+    }
 
     /// The launch argument that opens a new window. Every Private-Window-capable
     /// browser (the Chromium and Firefox families) takes `--new-window`.

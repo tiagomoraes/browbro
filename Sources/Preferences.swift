@@ -129,9 +129,9 @@ enum Preferences {
     }
 
     /// Open the link in a window on a visible Space, so macOS does not switch
-    /// Spaces. On by default.
+    /// Spaces. Off by default; a saved choice stays.
     static var openInCurrentSpace: Bool {
-        UserDefaults.standard.object(forKey: openInCurrentSpaceKey) as? Bool ?? true
+        UserDefaults.standard.bool(forKey: openInCurrentSpaceKey)
     }
 
     /// Limit `openInCurrentSpace` to the display of the frontmost window.

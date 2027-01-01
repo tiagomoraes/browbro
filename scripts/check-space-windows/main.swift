@@ -1,4 +1,4 @@
-// Self-check for Sources/SpaceWindows.swift and Sources/BrowserScript.swift. Run: scripts/check-space-windows.sh
+// Self-check for Sources/SpaceWindows.swift, Sources/BrowserScript.swift and the visible-Space setting. Run: scripts/check-space-windows.sh
 import AppKit
 
 func window(_ id: CGWindowID, pid: pid_t, layer: Int = 0, x: CGFloat = 0,
@@ -11,9 +11,10 @@ func window(_ id: CGWindowID, pid: pid_t, layer: Int = 0, x: CGFloat = 0,
 
 var failures = 0
 func check(_ name: String, _ all: [[String: Any]], onScreen: [[String: Any]],
-           pids: Set<pid_t> = [10], display: CGRect? = nil, prefer: CGRect? = nil,
+           pids: Set<pid_t> = [10], display: CGRect? = nil, prefer: CGRect? = nil, profiles: Int = 1,
            expect: SpaceWindows.Plan) {
-    let got = SpaceWindows.plan(all: all, onScreen: onScreen, pids: pids, display: display, prefer: prefer)
+    let got = SpaceWindows.plan(all: all, onScreen: onScreen, pids: pids, display: display, prefer: prefer,
+                                profiles: profiles)
     print(got == expect ? "ok  " : "FAIL", name, got == expect ? "" : "(got \(got))")
     if got != expect { failures += 1 }
 }
@@ -64,6 +65,22 @@ check("prefer A: Chrome App shim (own PID) on A is skipped", [onB, window(9, pid
 check("prefer A, this display: as before", [onB, here], onScreen: [onB, here], display: displayA,
       prefer: displayA, expect: .raise(rect(here)))
 
+// Two profiles, one process: a window's profile is unknown, so open as usual (the review's two cases).
+// The link goes to profile A. B's windows belong to the same pid.
+let profileB = window(11, pid: 10, x: 100), profileAHidden = window(12, pid: 10, x: 200)
+check("one profile: A hidden, B in front (as before)", [profileB, profileAHidden], onScreen: [profileB],
+      prefer: displayA, expect: .raiseOrAsIs(rect(profileB)))
+check("two profiles: A hidden, B in front", [profileB, profileAHidden], onScreen: [profileB],
+      prefer: displayA, profiles: 2, expect: .asIs)
+let profileAVisible = window(13, pid: 10, x: 300), profileBHidden = window(14, pid: 10, x: 400)
+check("one profile: A visible, B last used on a hidden Space (as before)", [profileBHidden, profileAVisible],
+      onScreen: [profileAVisible], prefer: displayA, expect: .raise(rect(profileAVisible)))
+check("two profiles: A visible, B last used on a hidden Space", [profileBHidden, profileAVisible],
+      onScreen: [profileAVisible], prefer: displayA, profiles: 2, expect: .asIs)
+check("two profiles, this display", [profileBHidden], onScreen: [], display: displayA, profiles: 2, expect: .asIs)
+check("profiles unreadable", [profileBHidden, profileAVisible], onScreen: [profileAVisible], prefer: displayA,
+      profiles: 0, expect: .asIs)
+
 // The bounds the script matches.
 func expectMatch(_ name: String, _ plan: SpaceWindows.Plan, _ want: CGRect?) {
     print(plan.match == want ? "ok  " : "FAIL", name)
@@ -74,27 +91,50 @@ expectMatch("match of raiseOrAsIs", .raiseOrAsIs(rect(onB)), rect(onB))
 expectMatch("no match for asIs", .asIs, nil)
 expectMatch("no match for newWindow", .newWindow, nil)
 
-// AppleScript source.
-func expectSource(_ name: String, _ ok: Bool) {
+func expectTrue(_ name: String, _ ok: Bool) {
     print(ok ? "ok  " : "FAIL", name)
     if !ok { failures += 1 }
 }
-let evil = URL(string: "https://example.com/a%22b")!
-// URL never holds a raw quote or backslash; check the literal stays one string.
-let quoted = BrowserScript.source(url: evil, bundleID: "com.brave.Browser",
-                                  family: .chromium, match: nil, display: displayA)
-expectSource("link is one string literal", quoted.contains("{URL:\"https://example.com/a%22b\"}"))
-let matched = BrowserScript.source(url: evil, bundleID: "com.apple.Safari", family: .safari,
-                                   match: rect(here), display: displayA)
-expectSource("match bounds as {left, top, right, bottom}", matched.contains("is {0, 0, 1200, 800}"))
-expectSource("new window fills the display", matched.contains("set bounds of w to {0, 0, 1920, 1080}"))
-expectSource("no match, no matching loop", !quoted.contains("repeat with w"))
-expectSource("Safari makes a document", matched.contains("make new document"))
+
+// The window the script uses.
+func expectPick(_ name: String, _ windows: [BrowserScript.Window], _ match: CGRect?, _ want: String?) {
+    let got = BrowserScript.pick(windows, match: match)
+    print(got == want ? "ok  " : "FAIL", name, got == want ? "" : "(got \(got ?? "nil"))")
+    if got != want { failures += 1 }
+}
+let a = CGRect(x: 0, y: 0, width: 1200, height: 800), b = CGRect(x: 100, y: 0, width: 1200, height: 800)
+let normalA = BrowserScript.Window(id: "1", bounds: a, normal: true)
+let incognitoB = BrowserScript.Window(id: "2", bounds: b, normal: false)
+expectPick("the normal window with the bounds", [incognitoB, normalA], a, "1")
+expectPick("an incognito window is never used", [incognitoB, normalA], b, nil)
+expectPick("incognito twin of a normal window: none", [normalA, BrowserScript.Window(id: "3", bounds: a, normal: false)], a, nil)
+expectPick("normal twin on another Space: none", [normalA, BrowserScript.Window(id: "4", bounds: a, normal: true)], a, nil)
+expectPick("no bounds to match: none", [normalA], nil, nil)
+
+// Bounds in Apple Events.
+func expectRect(_ name: String, _ got: CGRect?, _ want: CGRect?) {
+    print(got == want ? "ok  " : "FAIL", name, got == want ? "" : "(got \(got.map { "\($0)" } ?? "nil"))")
+    if got != want { failures += 1 }
+}
+// Chrome 159 replies with a QuickDraw rectangle: top, left, bottom, right.
+var qd: [Int16] = [60, 50, 560, 750]
+let qdrt = NSAppleEventDescriptor(descriptorType: typeQDRectangle, bytes: &qd, length: 8)!
+expectRect("rectangle reply", BrowserScript.rect(qdrt), CGRect(x: 50, y: 60, width: 700, height: 500))
+expectRect("list round trip", BrowserScript.rect(BrowserScript.list(displayA)), displayA)
+expectRect("not bounds", BrowserScript.rect(NSAppleEventDescriptor(string: "x")), nil)
+
+// Off by default; a saved choice stays.
+let defaults = UserDefaults.standard
+defaults.removeObject(forKey: Preferences.openInCurrentSpaceKey)
+expectTrue("visible Space is off by default", !Preferences.openInCurrentSpace)
+defaults.set(true, forKey: Preferences.openInCurrentSpaceKey)
+expectTrue("a saved on stays on", Preferences.openInCurrentSpace)
+defaults.removeObject(forKey: Preferences.openInCurrentSpaceKey)
 
 // Real window list: print, do not assert (the windows on this Mac vary).
 print("live active display frame =", SpaceWindows.activeDisplayFrame().map { "\($0)" } ?? "nil")
 for id in ["com.google.Chrome", "com.brave.Browser", "com.apple.Safari", "org.mozilla.firefox"] {
     print("live", id, "plan =", SpaceWindows.plan(bundleID: id, display: nil,
-                                                  prefer: SpaceWindows.activeDisplayFrame()))
+                                                  prefer: SpaceWindows.activeDisplayFrame(), profiles: 1))
 }
 exit(failures == 0 ? 0 : 1)

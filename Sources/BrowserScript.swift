@@ -4,10 +4,13 @@ import CoreGraphics
 import CoreServices
 
 /// Opens a link in a chosen browser window through Apple Events (Automation).
-/// BrowBro asks for Automation when the user turns on "Only on the current display",
-/// and at the first link that needs a window choice in a browser.
+/// BrowBro asks for Automation only when the user turns on "Open the link on a
+/// currently visible Space" or "Only on the current display".
+/// Events are built as descriptors rather than AppleScript source, as in
+/// `ArdiaScripting` (ADR-0002): the link is always data, and the events may be
+/// sent from any thread. Every call blocks on the browser's reply: stay off the main thread.
 /// Direct build only: the Mac App Store sandbox does not script other apps.
-enum BrowserScript {
+struct BrowserScript {
     enum Family { case chromium, safari }
 
     /// Browsers with a window scripting dictionary. Firefox has none.
@@ -34,55 +37,165 @@ enum BrowserScript {
         return AEDeterminePermissionToAutomateTarget(desc, typeWildCard, typeWildCard, ask) == noErr
     }
 
-    /// Opens `url` in the one window with bounds `match`, or else in a new window
-    /// that fills `display`. Rects use top-left global coordinates.
-    /// Returns false when the script fails (the caller then opens as usual).
-    static func open(_ url: URL, in bundleID: String, match: CGRect?, display: CGRect) -> Bool {
-        guard let family = family(of: bundleID) else { return false }
-        var error: NSDictionary?
-        NSAppleScript(source: source(url: url, bundleID: bundleID, family: family, match: match, display: display))?
-            .executeAndReturnError(&error)
-        return error == nil
+    /// A browser window as its scripting dictionary shows it.
+    struct Window: Equatable {
+        /// Chromium window ids are text, Safari's are numbers.
+        let id: String
+        /// Top-left global coordinates, as the window list.
+        let bounds: CGRect
+        /// False for an incognito (private) window.
+        let normal: Bool
     }
 
-    static func source(url: URL, bundleID: String, family: Family, match: CGRect?, display: CGRect) -> String {
-        // The URL comes from any app: escape it for an AppleScript string literal.
-        let link = "\"" + url.absoluteString
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"") + "\""
-        // Two windows with the same bounds (for example on two Spaces) cannot be
-        // told apart: then no window matches and a new window opens.
-        let matching = match.map { """
-              repeat with w in windows
-                if bounds of w is \(list($0)) then set end of matches to contents of w
-              end repeat
-            """ } ?? ""
-        let useWindow = family == .chromium
-            ? "tell w to make new tab with properties {URL:\(link)}"
-            : "tell w to set current tab to (make new tab with properties {URL:\(link)})"
-        let newWindow = family == .chromium
-            ? "set w to make new window\n    set URL of active tab of w to \(link)"
-            : "make new document with properties {URL:\(link)}\n    set w to front window"
-        return """
-            tell application id "\(bundleID)"
-              set matches to {}
-            \(matching)
-              if (count of matches) is 1 then
-                set w to item 1 of matches
-                \(useWindow)
-                set index of w to 1
-              else
-                \(newWindow)
-                set bounds of w to \(list(display))
-              end if
-              activate
-            end tell
-            """
+    /// The window to open the link in: the one window with bounds `match`, if it
+    /// is a normal window. Two windows with the same bounds (for example on two
+    /// Spaces) cannot be told apart: then none, and a new window opens.
+    static func pick(_ windows: [Window], match: CGRect?) -> String? {
+        let same = windows.filter { $0.bounds == match }
+        return same.count == 1 && same[0].normal ? same[0].id : nil
+    }
+
+    let family: Family
+    private let target: NSAppleEventDescriptor
+
+    init(processIdentifier: pid_t, family: Family) {
+        self.family = family
+        target = NSAppleEventDescriptor(processIdentifier: processIdentifier)
+    }
+
+    /// Opens `url` in the window that `pick` chooses for `match`, or else in a
+    /// new window that fills `display`. Rects use top-left global coordinates.
+    func open(_ url: URL, match: CGRect?, display: CGRect) throws {
+        let link = NSAppleEventDescriptor(string: url.absoluteString)
+        let chromium = family == .chromium
+        if let id = Self.pick(try windows(), match: match) {
+            let key = chromium ? NSAppleEventDescriptor(string: id) : NSAppleEventDescriptor(int32: Int32(id) ?? 0)
+            let window = Self.object("cwin", form: "ID  ", key)
+            let tabs = Self.object(chromium ? "CrTb" : "bTab", form: "indx", Self.every, from: window)
+            let tab = try make(chromium ? "CrTb" : "bTab", at: tabs, with: [chromium ? "URL " : "pURL": link])
+            if !chromium { try set(Self.property("cTab", of: window), to: tab) }
+            try set(Self.property("pidx", of: window), to: NSAppleEventDescriptor(int32: 1))
+        } else if chromium {
+            let window = try make("cwin", at: nil, with: [:])
+            try set(Self.property("URL ", of: Self.property("acTa", of: window)), to: link)
+            try set(Self.property("pbnd", of: window), to: Self.list(display))
+        } else {
+            _ = try make("docu", at: nil, with: ["pURL": link])
+            try set(Self.property("pbnd", of: Self.object("cwin", form: "indx", NSAppleEventDescriptor(int32: 1))),
+                    to: Self.list(display))
+        }
+        try send("misc", "actv", [:])
+    }
+
+    /// Every window, front to back. Safari windows have no mode: they count as normal.
+    func windows() throws -> [Window] {
+        let every = Self.object("cwin", form: "indx", Self.every)
+        let ids = try get(Self.property("ID  ", of: every)).map { $0.stringValue ?? "" }
+        let bounds = try get(Self.property("pbnd", of: every)).map(Self.rect)
+        let modes = family == .chromium ? try get(Self.property("mode", of: every)).map(\.stringValue) : nil
+        guard bounds.count == ids.count, modes.map({ $0.count == ids.count }) ?? true else { return [] }
+        return ids.indices.compactMap { i in
+            bounds[i].map { Window(id: ids[i], bounds: $0, normal: modes?[i] == nil || modes?[i] == "normal") }
+        }
+    }
+
+    // MARK: Apple Events
+
+    private func get(_ object: NSAppleEventDescriptor) throws -> [NSAppleEventDescriptor] {
+        let reply = try send("core", "getd", ["----": object])
+        guard let list = reply.paramDescriptor(forKeyword: Self.code("----")), list.numberOfItems > 0 else { return [] }
+        return (1...list.numberOfItems).compactMap { list.atIndex($0) }
+    }
+
+    private func set(_ object: NSAppleEventDescriptor, to value: NSAppleEventDescriptor) throws {
+        try send("core", "setd", ["----": object, "data": value])
+    }
+
+    /// Makes an element; `at` is the element list it goes to the end of.
+    private func make(_ type: String, at elements: NSAppleEventDescriptor?,
+                      with properties: [String: NSAppleEventDescriptor]) throws -> NSAppleEventDescriptor {
+        var parameters: [String: NSAppleEventDescriptor?] = [
+            "kocl": NSAppleEventDescriptor(typeCode: Self.code(type)), "prdt": Self.record(properties)]
+        if let elements {
+            parameters["insh"] = .some(Self.record([
+                "kobj": elements, "kpos": NSAppleEventDescriptor(enumCode: Self.code("end ")),
+            ]).coerce(toDescriptorType: typeInsertionLoc))
+        }
+        let reply = try send("core", "crel", parameters)
+        guard let made = reply.paramDescriptor(forKeyword: Self.code("----")) else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(errAEEventFailed))
+        }
+        return made
+    }
+
+    @discardableResult
+    private func send(_ eventClass: String, _ eventID: String,
+                      _ parameters: [String: NSAppleEventDescriptor?]) throws -> NSAppleEventDescriptor {
+        let event = NSAppleEventDescriptor(
+            eventClass: Self.code(eventClass), eventID: Self.code(eventID), targetDescriptor: target,
+            returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+        for (key, value) in parameters {
+            guard let value else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(errAECoercionFail)) }
+            event.setParam(value, forKeyword: Self.code(key))
+        }
+        let reply = try event.sendEvent(options: [.waitForReply, .neverInteract], timeout: 10)
+        if let status = reply.paramDescriptor(forKeyword: Self.code("errn"))?.int32Value, status != 0 {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status),
+                          userInfo: [NSLocalizedDescriptionKey: reply.paramDescriptor(forKeyword: Self.code("errs"))?.stringValue ?? ""])
+        }
+        return reply
+    }
+
+    /// `every <element>`
+    private static let every: NSAppleEventDescriptor = {
+        var all = code("all ")
+        return NSAppleEventDescriptor(descriptorType: typeAbsoluteOrdinal, bytes: &all, length: 4)!
+    }()
+
+    /// `<type> <form> <key> of <container>`, for example `window id 7`.
+    private static func object(_ type: String, form: String, _ key: NSAppleEventDescriptor,
+                               from container: NSAppleEventDescriptor = .null()) -> NSAppleEventDescriptor {
+        record([
+            "want": NSAppleEventDescriptor(typeCode: code(type)),
+            "form": NSAppleEventDescriptor(enumCode: code(form)),
+            "seld": key,
+            "from": container,
+        ]).coerce(toDescriptorType: typeObjectSpecifier) ?? .null()
+    }
+
+    private static func property(_ name: String, of container: NSAppleEventDescriptor) -> NSAppleEventDescriptor {
+        object("prop", form: "prop", NSAppleEventDescriptor(typeCode: code(name)), from: container)
+    }
+
+    private static func record(_ fields: [String: NSAppleEventDescriptor]) -> NSAppleEventDescriptor {
+        let record = NSAppleEventDescriptor.record()
+        for (key, value) in fields { record.setDescriptor(value, forKeyword: code(key)) }
+        return record
     }
 
     /// AppleScript bounds: {left, top, right, bottom}.
-    private static func list(_ rect: CGRect) -> String {
-        "{\(Int(rect.minX)), \(Int(rect.minY)), \(Int(rect.maxX)), \(Int(rect.maxY))}"
+    static func list(_ rect: CGRect) -> NSAppleEventDescriptor {
+        let list = NSAppleEventDescriptor.list()
+        for value in [rect.minX, rect.minY, rect.maxX, rect.maxY] {
+            list.insert(NSAppleEventDescriptor(int32: Int32(value)), at: 0)
+        }
+        return list
+    }
+
+    /// Bounds from a reply: a QuickDraw rectangle (top, left, bottom, right) or a
+    /// {left, top, right, bottom} list.
+    static func rect(_ bounds: NSAppleEventDescriptor) -> CGRect? {
+        if bounds.descriptorType == typeQDRectangle, bounds.data.count == 8 {
+            let v = bounds.data.withUnsafeBytes { raw in (0..<4).map { CGFloat(raw.loadUnaligned(fromByteOffset: $0 * 2, as: Int16.self)) } }
+            return CGRect(x: v[1], y: v[0], width: v[3] - v[1], height: v[2] - v[0])
+        }
+        guard bounds.descriptorType == typeAEList, bounds.numberOfItems == 4 else { return nil }
+        let v = (1...4).map { CGFloat(bounds.atIndex($0)?.int32Value ?? 0) }
+        return CGRect(x: v[0], y: v[1], width: v[2] - v[0], height: v[3] - v[1])
+    }
+
+    private static func code(_ characters: String) -> FourCharCode {
+        characters.utf8.reduce(0) { $0 << 8 | FourCharCode($1) }
     }
 }
 #endif
