@@ -97,26 +97,33 @@ function writtenRefreshURL(html) {
   return meta ? refreshURL(meta.getAttribute("content") ?? "") : null;
 }
 
-// A blank tab is held only if it takes the click. Its first link then goes to BrowBro however
-// late it comes, once per held tab. Only this isolated world counts them: a page event with no click
-// finds none, and a second navigation finds none left.
-let heldTabs = 0;
+// A blank tab is held only if it takes the click. It gets a pass: its first link goes to BrowBro however late,
+// once. Passes exist only in this isolated world and only after a real click: a page event with no click
+// has none. The page can read a pass (it sees events on the document), but a pass works once, so one click
+// still gives one link. main.js gives back the pass of a closed tab.
+// The browser allows the real tab only during the click's activation (5 s from the press): main.js
+// opens it a little before that (OPEN_BY after the click) if no link came.
+const OPEN_BY = 4000;
+const passes = new Set();
+document.addEventListener("browbro:release", (e) => passes.delete(String(e.detail)));
 document.addEventListener("browbro:open", (e) => {
   if (!appWindow.matches) return;
-  const [url, target, features, html, fromHeldTab] = JSON.parse(e.detail);
+  const [url, target, features, html, pass] = JSON.parse(e.detail);
   const written = typeof html === "string";
-  log("window.open", url || "(blank)", "target:", target || "(none)", "features:", features || "(none)", written ? "written HTML" : "", fromHeldTab ? "(held tab)" : "");
+  log("window.open", url || "(blank)", "target:", target || "(none)", "features:", features || "(none)", written ? "written HTML" : "", pass ? "(held tab)" : "");
   if (!written && opensBlankTab(url, target, features)) {
+    const clickedAt = window[GESTURE]?.at;
     if (!take()) return log("blank tab not held: no click left");
-    heldTabs++;
+    const newPass = crypto.randomUUID();
+    passes.add(newPass);
+    const ms = Math.max(0, clickedAt + OPEN_BY - Date.now());
+    document.dispatchEvent(new CustomEvent("browbro:hold", { detail: JSON.stringify({ pass: newPass, ms }) }));
     return e.preventDefault(); // main.js holds the blank tab.
   }
   const href = written ? writtenRefreshURL(html) : url;
   const link = decideOpen(href, target, features, document.baseURI);
   if (!link) return; // No link yet (for example a written page with no refresh): a held tab keeps its pass.
-  const pass = fromHeldTab === true && heldTabs > 0;
-  if (pass) heldTabs--;
-  if (!pass && !take()) return log("not caught: no click left");
+  if (!(typeof pass === "string" && passes.delete(pass)) && !take()) return log("not caught: no click left");
   e.preventDefault();
   handOff(link, { rel: /noreferrer/i.test(features) ? "noreferrer" : "", referrerPolicy: "" });
 });

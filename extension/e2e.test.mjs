@@ -190,7 +190,8 @@ async function settle() {
   return taken.splice(0, taken.indexOf(url) + 1).slice(0, -1);
 }
 const waitTaken = (url) => until(() => taken.includes(url), 5000, `${url} taken`).catch(() => {});
-const waitTab = (url) => until(() => [...newTabs.values()].includes(url), 5000, `a browser tab for ${url}`).then(() => true, () => false);
+// `url` can be a prefix (blob: URLs end in a random id).
+const waitTab = (url) => until(() => [...newTabs.values()].some((u) => u.startsWith(url)), 5000, `a browser tab for ${url}`).then(() => true, () => false);
 
 const results = [];
 async function test(name, run, expect, { frame, browserOpens } = {}) {
@@ -283,7 +284,59 @@ await test("held blank tab: a plain written page first, then the URL", async () 
   await click(...at.btn);
   await evaluate("new Promise((r) => setTimeout(r, 300))");
 }, ["https://ok.example/after-loading"]);
-await test("no click: a page event that claims a held tab", js(`document.dispatchEvent(new CustomEvent("browbro:open", { cancelable: true, detail: JSON.stringify(["https://attack.example/held", "", "", null, true]) }))`), []);
+// The browser allows the real tab only during the click's activation (about 5 s): a held tab must open
+// before that ends, or content that BrowBro does not take (a blob URL, a written page) is lost.
+await test("held blank tab: a blob URL 6 s after the click opens in the browser", async () => {
+  await onButton(`const w = open("", "_blank"); setTimeout(() => { w.location.href = URL.createObjectURL(new Blob(["<p>report</p>"], { type: "text/html" })); }, 6000)`);
+  await click(...at.btn);
+  await evaluate("new Promise((r) => setTimeout(r, 6300))");
+}, [], { browserOpens: `blob:${origin}/` });
+await test("held blank tab: a written page 6 s after the click opens in the browser", async () => {
+  await onButton(`const w = open("", "_blank"); setTimeout(() => { w.document.write("<p>late report</p>"); w.document.close(); }, 6000)`);
+  await click(...at.btn);
+  await evaluate("new Promise((r) => setTimeout(r, 6300))");
+}, [], { browserOpens: "about:blank" });
+await test("held blank tab: a meta refresh written 6 s after the click still goes to BrowBro", async () => {
+  await onButton(`const w = open("", "_blank"); setTimeout(() => { w.document.write('<meta http-equiv="refresh" content="0; url=https://ok.example/late-refresh">'); w.document.close(); }, 6000)`);
+  await click(...at.btn);
+  await evaluate("new Promise((r) => setTimeout(r, 6300))");
+}, ["https://ok.example/late-refresh"]);
+await test("held blank tab: the page writes, then reads its own element before close()", async () => {
+  await onButton(`const w = open("", "_blank"); w.document.write("<p id=mine>report</p>");
+    window.found = !!w.document.getElementById("mine"); w.document.close();`);
+  await click(...at.btn);
+  if (!(await evaluate("window.found"))) throw new Error("the written element is not there");
+}, [], { browserOpens: "about:blank" });
+await test("held blank tab: closed by the page, a later URL is not taken", async () => {
+  await onButton(`const w = open("", "_blank"); w.document.write("<p>Loading...</p>"); w.document.close();
+    setTimeout(() => { w.close(); w.location.href = "https://attack.example/after-close"; }, 100)`);
+  await click(...at.btn);
+  await evaluate("new Promise((r) => setTimeout(r, 300))");
+}, []);
+await test("held blank tab: the user closes the real tab, a later URL is not taken", async () => {
+  await onButton(`const w = open("", "_blank"); w.document.write("<p>Loading...</p>"); w.document.close();
+    setTimeout(() => { w.location.href = "https://attack.example/after-user-close"; }, 1500)`);
+  await click(...at.btn);
+  if (!(await waitTab("about:blank"))) throw new Error("no real tab");
+  for (const [targetId, u] of newTabs) if (u === "about:blank") await send("Target.closeTarget", { targetId });
+  await evaluate("new Promise((r) => setTimeout(r, 1700))");
+}, []);
+// The page can read a held tab's pass (it sees every event on the document). It still gets one link per click.
+const stealPass = (after) => `document.addEventListener("browbro:hold", (e) => { const { pass } = JSON.parse(e.detail);
+    setTimeout(() => { ${after}
+      for (const u of ["https://attack.example/stolen-1", "https://attack.example/stolen-2"])
+        document.dispatchEvent(new CustomEvent("browbro:open", { cancelable: true, detail: JSON.stringify([u, "", "", null, pass]) })); }, 100); });`;
+await test("held blank tab: the page uses the pass itself, still one link for the click", async () => {
+  await onButton(`${stealPass("")} const w = open("", "_blank"); setTimeout(() => { w.location.href = "https://attack.example/tab"; }, 300)`);
+  await click(...at.btn);
+  await evaluate("new Promise((r) => setTimeout(r, 500))");
+}, ["https://attack.example/stolen-1"]);
+await test("held blank tab: closed, then its pass in a forged event gives nothing", async () => {
+  await onButton(`let w; ${stealPass("w.close();")} w = open("", "_blank")`);
+  await click(...at.btn);
+  await evaluate("new Promise((r) => setTimeout(r, 300))");
+}, []);
+await test("no click: a page event that claims a held tab", js(`document.dispatchEvent(new CustomEvent("browbro:open", { cancelable: true, detail: JSON.stringify(["https://attack.example/held", "", "", null, "made-up-pass"]) }))`), []);
 await test("no click: a blank tab, then a navigation", js(`const w = open("", "_blank"); if (w) w.location.href = "https://attack.example/blank-no-click"`), []);
 
 // What the fix cannot stop: during a real click the page chooses the one link.
