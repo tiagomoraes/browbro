@@ -20,7 +20,10 @@ It takes a link only during a real click (mouse, or Enter on a link), and at mos
 per click: the browser must report user activation (`navigator.userActivation.isActive`), and
 the click must be a trusted event in that frame or in a same-origin child frame, at most 5 s
 old. Anything else (a page script with no click, a second link from the same click) is left to
-the browser, with its popup blocker.
+the browser, with its popup blocker. A blank tab that the page fills in later uses the click when
+it opens; its first URL then goes to BrowBro, even after 5 s. A link with no URL (an `<a>` with no
+`href`) is left to the browser. A written meta refresh counts only if the browser's parser sees a
+real `<meta http-equiv="refresh">`.
 
 When BrowBro does not answer, the browser opens the link as it does without the extension.
 

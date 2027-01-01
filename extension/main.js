@@ -24,7 +24,7 @@
       url = String(url);
       if (closed) return;
       const blank = !url || url === "about:blank";
-      const taken = !blank && ask(url, target, "");
+      const taken = !blank && ask(url, target, "", null, true);
       if (taken) real?.close(); // A taken link leaves the real tab empty.
       else if (real) real.location.href = url;
       else materialize(blank ? "" : url);
@@ -34,7 +34,7 @@
       if (closed || html === null) return;
       const written = html;
       html = null;
-      if (ask("", target, "", written)) return;
+      if (ask("", target, "", written, true)) return;
       html = written;
       materialize()?.document.close();
     };

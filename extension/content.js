@@ -65,7 +65,8 @@ function handOff(link, from) {
 function onClick(e) {
   if (!appWindow.matches || e.defaultPrevented) return;
   const a = e.composedPath().find((n) => n instanceof HTMLAnchorElement || n instanceof SVGAElement);
-  if (!a) return;
+  // No URL, no navigation: <a> with no href attribute, or an SVG link with an empty href.
+  if (!a || (a instanceof SVGAElement ? !a.href.baseVal : !a.hasAttribute("href"))) return;
   let href = a.href;
   if (a instanceof SVGAElement) {
     try {
@@ -89,15 +90,33 @@ addEventListener("auxclick", onClick);
 // Diagnostics: a click logged here but not as "link click" was stopped or cancelled by the page.
 addEventListener("click", (e) => appWindow.matches && log("click seen", e.composedPath()[0]?.closest?.("a")?.href ?? "(not a link)", "page cancelled:", e.defaultPrevented), true);
 
+// The URL of the first real <meta http-equiv="refresh"> in written HTML, or null. The browser's parser
+// skips comments and look-alike attributes, and decodes every character reference.
+function writtenRefreshURL(html) {
+  const meta = new DOMParser().parseFromString(html, "text/html").querySelector('meta[http-equiv="refresh" i]');
+  return meta ? refreshURL(meta.getAttribute("content") ?? "") : null;
+}
+
+// A blank tab is held only if it takes the click. Its first navigation then goes to BrowBro however
+// late it comes, once per held tab. Only this isolated world counts them: a page event with no click
+// finds none, and a second navigation finds none left.
+let heldTabs = 0;
 document.addEventListener("browbro:open", (e) => {
   if (!appWindow.matches) return;
-  const [url, target, features, html] = JSON.parse(e.detail);
-  log("window.open", url || "(blank)", "target:", target || "(none)", "features:", features || "(none)", html === undefined ? "" : "written HTML");
-  if (html === undefined && opensBlankTab(url, target, features)) return e.preventDefault(); // main.js holds the blank tab.
-  const href = html === undefined ? url : metaRefreshURL(html);
+  const [url, target, features, html, fromHeldTab] = JSON.parse(e.detail);
+  const written = typeof html === "string";
+  log("window.open", url || "(blank)", "target:", target || "(none)", "features:", features || "(none)", written ? "written HTML" : "", fromHeldTab ? "(held tab)" : "");
+  if (!written && opensBlankTab(url, target, features)) {
+    if (!take()) return log("blank tab not held: no click left");
+    heldTabs++;
+    return e.preventDefault(); // main.js holds the blank tab.
+  }
+  const href = written ? writtenRefreshURL(html) : url;
   const link = decideOpen(href, target, features, document.baseURI);
+  const pass = fromHeldTab === true && heldTabs > 0; // Used up even when the link is not caught.
+  if (pass) heldTabs--;
   if (!link) return;
-  if (!take()) return log("not caught: no click left");
+  if (!pass && !take()) return log("not caught: no click left");
   e.preventDefault();
   handOff(link, { rel: /noreferrer/i.test(features) ? "noreferrer" : "", referrerPolicy: "" });
 });

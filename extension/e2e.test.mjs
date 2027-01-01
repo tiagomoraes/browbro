@@ -248,6 +248,38 @@ await test("one click, then a second window.open later: not taken", async () => 
   await click(...at.btn);
   await evaluate("new Promise((r) => setTimeout(r, 200))");
 }, ["https://ok.example/first"]);
+// Anchors with no URL do not navigate: nothing to catch.
+await test("real click on a _blank anchor with no href: not taken", async () => {
+  await evaluate(`document.getElementById("blank").removeAttribute("href")`);
+  await click(...at.blank);
+}, []);
+await test("real click on an SVG _blank link with an empty href: not taken", async () => {
+  await evaluate(`document.body.insertAdjacentHTML("beforeend", '<svg style="position:absolute;left:10px;top:50px;width:300px;height:30px"><a target="_blank" href=""><rect width="300" height="30"/></a></svg>')`);
+  await click(...at.plain);
+}, []);
+const emptyHref = "real click on a _blank anchor with an empty href: the current page";
+await test(emptyHref, async () => {
+  await evaluate(`document.getElementById("blank").setAttribute("href", "")`);
+  await click(...at.blank);
+}, [new URL(`${origin}/p?case=${emptyHref}`).href]);
+
+// Held blank tabs: the hold uses the click; the held tab's first navigation goes to BrowBro, however late.
+await test("held blank tab: the page sends it to a URL 6 s after the click", async () => {
+  await onButton(`const w = open("", "_blank"); setTimeout(() => { w.location.href = "https://ok.example/late"; }, 6000)`);
+  await click(...at.btn);
+  await evaluate("new Promise((r) => setTimeout(r, 6300))");
+}, ["https://ok.example/late"]);
+await test("held blank tab: a second navigation of the same tab is not taken", async () => {
+  await onButton(`const w = open("", "_blank"); w.location.href = "https://ok.example/first-nav"; w.location.href = "https://attack.example/second-nav"`);
+  await click(...at.btn);
+}, ["https://ok.example/first-nav"]);
+await test("held blank tab: one click gives one link, the hold uses it up", async () => {
+  await onButton(`open("", "_blank"); open("https://attack.example/other")`);
+  await click(...at.btn);
+}, [], { browserOpens: "https://attack.example/other" });
+await test("no click: a page event that claims a held tab", js(`document.dispatchEvent(new CustomEvent("browbro:open", { cancelable: true, detail: JSON.stringify(["https://attack.example/held", "", "", null, true]) }))`), []);
+await test("no click: a blank tab, then a navigation", js(`const w = open("", "_blank"); if (w) w.location.href = "https://attack.example/blank-no-click"`), []);
+
 // What the fix cannot stop: during a real click the page chooses the one link.
 await test("limit: the page sends its own browbro:open during a real click", async () => {
   await onButton(`document.dispatchEvent(new CustomEvent("browbro:open", { cancelable: true, detail: JSON.stringify(["https://page.example/choice", "", ""]) }))`);
@@ -300,6 +332,21 @@ await test("Gmail-style: a _blank link in a srcdoc message frame", async () => {
     f.srcdoc = '<style>body{margin:0}</style><a style="display:block;width:300px;height:30px" target=_blank href="${gmailURL}">msg</a>'; })`);
   await click(...at.frame);
 }, [gmailURL]);
+
+// Meta refresh in a written blank tab: only a real <meta http-equiv="refresh">, with the browser's own decoding.
+const writeOnClick = (html) => onButton(`const w = open("", "_blank", ""); w.document.write(${JSON.stringify(html)}); w.document.close();`);
+await test("written blank tab: a data-http-equiv look-alike is not a refresh", async () => {
+  await writeOnClick(`<meta data-http-equiv="refresh" content="0; url=https://attack.example/data">`);
+  await click(...at.btn);
+}, []);
+await test("written blank tab: a commented-out refresh is not a refresh", async () => {
+  await writeOnClick(`<!-- <meta http-equiv="refresh" content="0; url=https://attack.example/comment"> -->`);
+  await click(...at.btn);
+}, []);
+await test("written blank tab: every character reference is decoded", async () => {
+  await writeOnClick(`<META HTTP-EQUIV=Refresh CONTENT="0; url=https://ok.example/a&copy;?b=1&amp;c=2&#39;">`);
+  await click(...at.btn);
+}, ["https://ok.example/a%C2%A9?b=1&c=2%27"]);
 
 browser.kill();
 await exited;

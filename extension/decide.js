@@ -50,21 +50,11 @@ function opensBlankTab(href, target, features) {
   return (!href || href === "about:blank") && opensNewTab(target, features);
 }
 
-// The URL of the first <meta http-equiv="refresh"> in written HTML, or null.
-function metaRefreshURL(html) {
-  const meta = /<meta\b[^>]*\bhttp-equiv\s*=\s*["']?refresh\b[^>]*>/i.exec(html);
-  const content = meta && /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(meta[0]);
-  const value = content ? decodeEntities(content[1] ?? content[2] ?? content[3]) : "";
+// The URL in the content attribute of a <meta http-equiv="refresh"> (already decoded), or null.
+function refreshURL(value) {
   const m = /^\s*\d*(?:\.\d*)?\s*[;,]\s*url\s*=\s*(?:'([^']*)'|"([^"]*)"|([\s\S]+))/i.exec(value);
   const url = m && (m[1] ?? m[2] ?? m[3]).trim();
   return url || null;
 }
 
-function decodeEntities(text) {
-  const named = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, e) =>
-    e[0] !== "#" ? named[e.toLowerCase()] ?? all : String.fromCodePoint(parseInt(e.slice(e[1] === "x" || e[1] === "X" ? 2 : 1), e[1] === "x" || e[1] === "X" ? 16 : 10))
-  );
-}
-
-if (typeof module !== "undefined") module.exports = { takeGesture, decideClick, decideOpen, opensBlankTab, metaRefreshURL };
+if (typeof module !== "undefined") module.exports = { takeGesture, decideClick, decideOpen, opensBlankTab, refreshURL };
