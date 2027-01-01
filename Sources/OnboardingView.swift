@@ -4,18 +4,20 @@ import AppKit
 /// First-run onboarding: transparent, reversible default-browser takeover.
 /// Captures the current default, becomes the default, and keeps the prior one
 /// as a restorable target. Warm but honest — the wink lives in the copy.
+/// People coming from the old bundle ID get their own copy (LegacySettings).
 struct OnboardingView: View {
     var onClose: () -> Void
 
     @State private var isDefault = DefaultBrowser.isBrowBro
     @State private var working = false
+    private let isReturning = LegacySettings.wasSetUp
 
     /// The browser being replaced (captured prior default, or the live one).
     private var currentDefault: (name: String, appURL: URL)? {
         if let prior = DefaultBrowser.priorDefaultApp() { return prior }
         guard
             let url = DefaultBrowser.currentURL(),
-            Bundle(url: url)?.bundleIdentifier != Bundle.main.bundleIdentifier
+            !DefaultBrowser.isBrowBro(bundleID: Bundle(url: url)?.bundleIdentifier)
         else { return nil }
         let name = FileManager.default.displayName(atPath: url.path)
             .replacingOccurrences(of: ".app", with: "")
@@ -27,12 +29,14 @@ struct OnboardingView: View {
             AppIconView(size: 72)
                 .padding(.bottom, 4)
 
-            Text("Every link, your call")
+            Text(isReturning ? "Welcome back" : "Every link, your call")
                 .font(BBFont.headline)
                 .tracking(-0.24)
                 .foregroundStyle(BB.textPrimary)
 
-            Text("Make BrowBro your default browser and it'll quietly step in — the next time you click a link, it asks where to open it. That's the whole trick.")
+            Text(isReturning
+                 ? "This update gave BrowBro a new app ID, so macOS forgot it was your default browser. Set it again and you're back to normal. Your settings came along."
+                 : "Make BrowBro your default browser and it'll quietly step in — the next time you click a link, it asks where to open it. That's the whole trick.")
                 .font(BBFont.body)
                 .foregroundStyle(BB.textSecondary)
                 .multilineTextAlignment(.center)
@@ -40,11 +44,21 @@ struct OnboardingView: View {
                 .frame(maxWidth: 320)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if let current = currentDefault {
+            if isReturning {
+                Text("macOS may ask again to let BrowBro see your Chrome profiles. If you used Launch at login, turn it back on in Settings.")
+                    .font(BBFont.caption)
+                    .foregroundStyle(BB.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 320)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+            } else if let current = currentDefault {
                 HStack(spacing: 8) {
                     AppIconChip(appURL: current.appURL, size: 30)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Currently: \(current.name)")
+                        // Once BrowBro holds the default, this browser is the
+                        // one it replaced — "Currently" would be untrue.
+                        Text("\(isDefault ? "Previously" : "Currently"): \(current.name)")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(BB.textPrimary)
                         Text("We'll keep it as a target — restore it as default anytime.")
@@ -101,6 +115,10 @@ struct OnboardingView: View {
         .padding(20)
         .frame(width: 420)
         .background(BB.surfaceRaised)
+        .onAppear {
+            DefaultBrowser.capturePriorDefault()
+            isDefault = DefaultBrowser.isBrowBro
+        }
     }
 }
 
