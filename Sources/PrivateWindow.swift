@@ -21,6 +21,7 @@ enum PrivateWindow {
         "com.google.Chrome.canary": .init(flag: "--incognito", dialect: "Incognito"),
         "org.chromium.Chromium": .init(flag: "--incognito", dialect: "Incognito"),
         "com.brave.Browser": .init(flag: "--incognito", dialect: "Private"),
+        "com.brave.Browser.origin": .init(flag: "--incognito", dialect: "Private"),
         "com.vivaldi.Vivaldi": .init(flag: "--incognito", dialect: "Private"),
         "com.microsoft.edgemac": .init(flag: "--inprivate", dialect: "InPrivate"),
         "com.operasoftware.Opera": .init(flag: "--private", dialect: "Private"),
