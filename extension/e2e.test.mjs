@@ -67,9 +67,12 @@ const browser = spawn(chrome, [
   `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--remote-debugging-port=0",
   "--disable-features=DialMediaRouteProvider", "--window-size=400,400", `--app=${origin}/p`,
 ], { stdio: "ignore" });
+const exited = new Promise((r) => browser.once("exit", r));
 process.on("exit", () => {
   browser.kill();
-  rmSync(work, { recursive: true, force: true });
+  try {
+    rmSync(work, { recursive: true, force: true, maxRetries: 5 });
+  } catch {} // The browser can still be writing its profile after an error.
 });
 
 // DevTools protocol over the browser's WebSocket.
@@ -298,6 +301,8 @@ await test("Gmail-style: a _blank link in a srcdoc message frame", async () => {
   await click(...at.frame);
 }, [gmailURL]);
 
+browser.kill();
+await exited;
 const failed = results.filter((r) => !r).length;
 console.log(failed ? `e2e: ${failed} of ${results.length} failed` : `e2e: all ${results.length} checks passed`);
 process.exit(failed ? 1 : 0);
