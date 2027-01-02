@@ -31,6 +31,8 @@
       }
       return real;
     };
+    // shortcut: a click handler that blocks the page past the activation (5 s) delays this timer, and the
+    // browser then refuses the tab; open the tab another way if a real page does that.
     const timer = setTimeout(() => materialize(), hold.ms);
     // True when BrowBro took the link.
     const handOff = (url, written) => {
@@ -115,19 +117,36 @@
       hold = JSON.parse(e.detail);
     } catch {}
   });
-  // A script click on a new-tab link that is not in the document: no listener sees its click event,
-  // so it is asked like window.open. Other links keep the browser's click.
+  // A script click on a new-tab link that is not in the document: no content.js listener sees its click
+  // event. The link's own handlers run first; if none cancels the click, it is asked like window.open,
+  // with the final href, target and rel. Other links keep the browser's click.
   const click = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () {
-    const url = this.href;
-    const asked = !this.isConnected && this.hasAttribute("href") && !this.hasAttribute("download") && url !== "about:blank" &&
-      this.target.toLowerCase() === "_blank" && ask(url, "_blank", /noreferrer/i.test(this.rel) ? "noreferrer" : "");
-    if (!asked) return click.call(this);
+    if (this.isConnected) return click.call(this);
+    const a = this;
+    const root = a.getRootNode(); // The top of the detached tree: its listener runs last.
+    const last = (e) => {
+      if (e.target !== a || e.defaultPrevented) return;
+      const url = a.href;
+      if (a.hasAttribute("href") && !a.hasAttribute("download") && url !== "about:blank" && a.target.toLowerCase() === "_blank" &&
+        ask(url, "_blank", /noreferrer/i.test(a.rel) ? "noreferrer" : "")) e.preventDefault();
+    };
+    root.addEventListener("click", last);
+    try {
+      return click.call(a);
+    } finally {
+      root.removeEventListener("click", last);
+    }
   };
+  // BrowBro took the URL: the page gets an open window that goes nowhere, so no second link.
+  const takenTab = () => ({ closed: false, opener: null, location: {}, focus() {}, blur() {}, close() {}, postMessage() {} });
   window.open = function (url, target, features) {
     const args = [String(url ?? ""), String(target ?? ""), String(features ?? "")];
     hold = null;
-    if (ask(...args)) return !args[0] || args[0] === "about:blank" ? blankTab(args[1], { pass: null, ms: 0, ...hold }) : null;
+    if (ask(...args)) {
+      if (!args[0] || args[0] === "about:blank") return blankTab(args[1], { pass: null, ms: 0, ...hold });
+      return /noopener|noreferrer/i.test(args[2]) ? null : takenTab(); // The browser also gives null for these.
+    }
     return open.apply(this, arguments);
   };
 })();

@@ -131,7 +131,8 @@ document.addEventListener("browbro:open", (e) => {
   if (!written && opensBlankTab(url, target, features)) {
     const clickedAt = window[GESTURE]?.at;
     if (!take()) return log("blank tab not held: no click left");
-    const newPass = crypto.randomUUID();
+    // crypto.randomUUID exists only in a secure context.
+    const newPass = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
     passes.add(newPass);
     const ms = Math.max(0, clickedAt + OPEN_BY - Date.now());
     document.dispatchEvent(new CustomEvent("browbro:hold", { detail: JSON.stringify({ pass: newPass, ms }) }));

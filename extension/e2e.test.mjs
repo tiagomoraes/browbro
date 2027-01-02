@@ -60,12 +60,14 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
 const origin = `http://127.0.0.1:${port}`;
 const otherOrigin = `http://localhost:${port}`;
+// Not a secure context: a name that is not localhost, mapped to 127.0.0.1 (--host-resolver-rules).
+const insecureOrigin = `http://insecure.test:${port}`;
 
 // --use-mock-keychain: a new profile otherwise waits on a keychain prompt and loads no page.
 const browser = spawn(chrome, [
   `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "--disable-search-engine-choice-screen",
   `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--remote-debugging-port=0",
-  "--disable-features=DialMediaRouteProvider", "--window-size=400,400", `--app=${origin}/p`,
+  "--disable-features=DialMediaRouteProvider", "--host-resolver-rules=MAP insecure.test 127.0.0.1", "--window-size=400,500", `--app=${origin}/p`,
 ], { stdio: "ignore" });
 const exited = new Promise((r) => browser.once("exit", r));
 process.on("exit", () => {
@@ -154,9 +156,9 @@ const evaluate = async (expression) => {
   if (r.exceptionDetails) throw new Error(`${expression}: ${JSON.stringify(r.exceptionDetails)}`);
   return r.result.value;
 };
-async function load(name, frame) {
+async function load(name, frame, base = origin) {
   const loaded = until((m) => m.method === "Page.loadEventFired" && m.sessionId === page, 5000, "page load");
-  await send("Page.navigate", { url: `${origin}/p?case=${name}` }, page);
+  await send("Page.navigate", { url: `${base}/p?case=${name}` }, page);
   await loaded;
   if (frame) {
     await evaluate(`new Promise((ok) => { const f = document.getElementById("frame"); f.onload = ok; f.src = ${JSON.stringify(frame)}; })`);
@@ -205,15 +207,24 @@ const waitTaken = (url) => until(() => taken.includes(url), 5000, `${url} taken`
 // `url` can be a prefix (blob: URLs end in a random id).
 const waitTab = (url) => until(() => [...newTabs.values()].some((u) => u.startsWith(url)), 5000, `a browser tab for ${url}`).then(() => true, () => false);
 
+// The text of the browser tab whose URL starts with `url`.
+async function tabText(url) {
+  const targetId = [...newTabs].find(([, u]) => u.startsWith(url))?.[0];
+  if (!targetId) throw new Error(`no browser tab for ${url}`);
+  const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+  const r = await send("Runtime.evaluate", { expression: "document.body?.innerText ?? ''", returnByValue: true }, sessionId);
+  return r.result.value;
+}
+
 const results = [];
-async function test(name, run, expect, { frame, browserOpens } = {}) {
+async function test(name, run, expect, { frame, browserOpens, base } = {}) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   taken.length = 0;
   newTabs.clear();
   let got;
   let opened;
   try {
-    await load(name, frame);
+    await load(name, frame, base);
     await run();
     if (expect[0]) await waitTaken(expect[0]);
     got = await settle();
@@ -286,6 +297,67 @@ await test("detached link: one click gives one link", async () => {
   await click(...at.btn);
 }, ["https://ok.example/first"], { browserOpens: "https://attack.example/detached-second" });
 await test("no click: click() on a detached link", js(detached("https://attack.example/detached")), []);
+// The exact sequences from an event log of the real Gmail: it cancels the trusted event, then, in the
+// same press (3-5 ms later), dispatches its own untrusted click (detail 0) on the link.
+const gmailClick = `const a = e.currentTarget; e.preventDefault();
+    setTimeout(() => a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, detail: 0 })), 4);`;
+await test("Gmail log: Enter keydown cancelled, then the page's own click on the link", async () => {
+  await evaluate(`document.getElementById("blank").addEventListener("keydown", (e) => { if (e.key !== "Enter") return; window.gotEnter = true; ${gmailClick} })`);
+  await enterOn("blank");
+  if (!(await evaluate("window.gotEnter === true"))) throw new Error("the Enter key did not reach the link");
+}, ["https://ok.example/blank"]);
+await test("Gmail log: mouse click cancelled, then the page's own click on the link", async () => {
+  await evaluate(`document.getElementById("blank").addEventListener("click", (e) => { if (e.isTrusted) { ${gmailClick} } })`);
+  await click(...at.blank);
+}, ["https://ok.example/blank"]);
+// A taken window.open(url) gives the page an open window that goes nowhere; noopener and noreferrer give null.
+await test("window.open(url) taken: a page that checks for null does not navigate the app", async () => {
+  await evaluate("window.here = true");
+  await onButton(`const w = open("https://ok.example/handle", "_blank"); if (!w) location.href = "/p?case=navigated"`);
+  await click(...at.btn);
+  await evaluate("new Promise((r) => setTimeout(r, 300))");
+  if (!(await evaluate("window.here === true"))) throw new Error("the app page navigated");
+}, ["https://ok.example/handle"]);
+await test("window.open(url) taken: open(url).focus() does not throw", async () => {
+  await onButton(`try { open("https://ok.example/focus").focus(); window.result = "ok"; } catch (err) { window.result = String(err); }`);
+  await click(...at.btn);
+  const result = await evaluate("window.result");
+  if (result !== "ok") throw new Error(result);
+}, ["https://ok.example/focus"]);
+await test("window.open(url) taken: the window goes nowhere, one link for the click", async () => {
+  await onButton(`const w = open("https://ok.example/first-handle"); w.location.href = "https://attack.example/second"; w.location = "https://attack.example/third"; w.close();`);
+  await click(...at.btn);
+}, ["https://ok.example/first-handle"]);
+await test("window.open(url, _blank, noopener) taken: null, as without the extension", async () => {
+  await onButton(`window.result = open("https://ok.example/noopener", "_blank", "noopener")`);
+  await click(...at.btn);
+  if ((await evaluate("window.result")) !== null) throw new Error("not null");
+}, ["https://ok.example/noopener"]);
+// crypto.randomUUID exists only in a secure context.
+await test("held blank tab on a page that is not a secure context", async () => {
+  if (await evaluate("isSecureContext")) throw new Error("the page is a secure context");
+  await onButton(`const w = open("", "_blank"); setTimeout(() => { w.location.href = "https://ok.example/insecure"; }, 100)`);
+  await click(...at.btn);
+  await evaluate("new Promise((r) => setTimeout(r, 300))");
+}, ["https://ok.example/insecure"], { base: insecureOrigin });
+// A detached link's own click handlers run once, and can cancel it or change it.
+await test("detached link: its handler cancels the click, nothing opens", async () => {
+  await onButton(`const d = document.createElement("a"); d.href = "https://attack.example/cancelled"; d.target = "_blank";
+    d.addEventListener("click", (e) => e.preventDefault()); d.click();`);
+  await click(...at.btn);
+}, []);
+await test("detached link: a handler on its detached parent cancels the click, nothing opens", async () => {
+  await onButton(`const p = document.createElement("div"), d = document.createElement("a"); d.href = "https://attack.example/parent-cancelled"; d.target = "_blank";
+    p.append(d); p.addEventListener("click", (e) => e.preventDefault()); d.click();`);
+  await click(...at.btn);
+}, []);
+await test("detached link: its handler runs once and changes the href, the final href is taken", async () => {
+  await onButton(`window.runs = 0; const d = document.createElement("a"); d.href = "https://attack.example/before"; d.target = "_blank";
+    d.addEventListener("click", () => { window.runs++; d.href = "https://ok.example/final"; }); d.click();`);
+  await click(...at.btn);
+  const runs = await evaluate("window.runs");
+  if (runs !== 1) throw new Error(`the handler ran ${runs} times`);
+}, ["https://ok.example/final"]);
 // Enter counts once per press, only on a link, only as a real key.
 await test("Enter: the page opens a link and the browser clicks it too, one link", async () => {
   await evaluate(`document.getElementById("blank").addEventListener("keydown", (e) => e.key === "Enter" && open("https://ok.example/key-first", "_blank"))`);
@@ -409,6 +481,8 @@ await test("held blank tab: a written page 6 s after the click opens in the brow
   await onButton(`const w = open("", "_blank"); setTimeout(() => { w.document.write("<p>late report</p>"); w.document.close(); }, 6000)`);
   await click(...at.btn);
   await evaluate("new Promise((r) => setTimeout(r, 6300))");
+  const text = await tabText("about:blank");
+  if (!text.includes("late report")) throw new Error(`the tab has ${JSON.stringify(text)}`);
 }, [], { browserOpens: "about:blank" });
 await test("held blank tab: a meta refresh written 6 s after the click still goes to BrowBro", async () => {
   await onButton(`const w = open("", "_blank"); setTimeout(() => { w.document.write('<meta http-equiv="refresh" content="0; url=https://ok.example/late-refresh">'); w.document.close(); }, 6000)`);
