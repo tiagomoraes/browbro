@@ -22,6 +22,17 @@ enum SpaceWindows {
             case .asIs, .newWindow: nil
             }
         }
+
+        /// True when the fallback opens a new window. A new window needs a launch flag. The store
+        /// build passes flags only through the launch helper (`flagsAllowed` is false while it is
+        /// not installed): a link with no flags of its own then opens as usual, so this feature
+        /// never asks to install the helper.
+        func opensNewWindow(linkHasFlags: Bool, flagsAllowed: Bool) -> Bool {
+            switch self {
+            case .raise, .newWindow: linkHasFlags || flagsAllowed
+            case .asIs, .raiseOrAsIs: false
+            }
+        }
     }
 
     /// The plan for a browser. `display` limits the search to one display's

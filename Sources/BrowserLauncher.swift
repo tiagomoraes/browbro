@@ -101,11 +101,17 @@ enum BrowserLauncher {
         let plan = SpaceWindows.plan(bundleID: target.bundleID, display: displayOnly ? active : nil, prefer: active, profiles: profiles)
         launchLog.log("\(target.id, privacy: .public): plan \(String(describing: plan), privacy: .public), profiles \(profiles, privacy: .public), display only \(displayOnly, privacy: .public), active display \(active.map { "\($0)" } ?? "none", privacy: .public)")
         if plan == .asIs { return open(url, target: target, flags: flags) }
+        #if APPSTORE
+        let flagsAllowed = LaunchHelper.isInstalled
+        #else
+        let flagsAllowed = true
+        #endif
         func fallback(_ plan: SpaceWindows.Plan) {
             launchLog.log("\(target.id, privacy: .public): fallback for \(String(describing: plan), privacy: .public), \(flags.isEmpty ? "no flags" : "flags", privacy: .public)")
-            switch plan {
-            case .raise, .newWindow: openNewWindow(url, target: target, flags: flags)
-            case .asIs, .raiseOrAsIs: open(url, target: target, flags: flags)
+            if plan.opensNewWindow(linkHasFlags: !flags.isEmpty, flagsAllowed: flagsAllowed) {
+                openNewWindow(url, target: target, flags: flags)
+            } else {
+                open(url, target: target, flags: flags)
             }
         }
         #if !APPSTORE

@@ -222,6 +222,15 @@ expectSent("Safari new document: place fails after delivery, no throw", .safari,
 expectSent("Safari new document with no reference, no throw", .safari, match: nil, noReference: true,
            throws: false, safariGet + ["make docu", "setd pbnd", "actv"])
 
+// The fallback opens a new window only if it may pass a flag: the store build with no launch
+// helper opens a link with no flags as usual, and does not ask for the helper.
+expectTrue("store, no helper: a plain link opens as usual", !SpaceWindows.Plan.newWindow.opensNewWindow(linkHasFlags: false, flagsAllowed: false))
+expectTrue("store, no helper: raise opens as usual", !SpaceWindows.Plan.raise(a).opensNewWindow(linkHasFlags: false, flagsAllowed: false))
+expectTrue("store, no helper: a profile link keeps its new window", SpaceWindows.Plan.newWindow.opensNewWindow(linkHasFlags: true, flagsAllowed: false))
+expectTrue("flags allowed: a plain link gets a new window", SpaceWindows.Plan.newWindow.opensNewWindow(linkHasFlags: false, flagsAllowed: true))
+expectTrue("as is: no new window", !SpaceWindows.Plan.asIs.opensNewWindow(linkHasFlags: true, flagsAllowed: true))
+expectTrue("raise or as is: no new window", !SpaceWindows.Plan.raiseOrAsIs(a).opensNewWindow(linkHasFlags: true, flagsAllowed: true))
+
 // Off by default; a saved choice stays.
 let defaults = UserDefaults.standard
 defaults.removeObject(forKey: Preferences.openInCurrentSpaceKey)
