@@ -45,9 +45,10 @@
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 
-	<!-- Shown by macOS the first time a link goes to an Ardia profile (ADR-0002). -->
+	<!-- Shown in the Automation prompt: for an Ardia profile (ADR-0002), and for a
+	     browser window on a visible Space ("Open the link on a currently visible Space"). -->
 	<key>NSAppleEventsUsageDescription</key>
-	<string>BrowBro uses this to open the link you clicked in the Ardia profile you picked.</string>
+	<string>BrowBro uses this to open the link you clicked in the Ardia profile you picked, or in a browser window on the display you are using, so macOS does not switch desktops.</string>
 
 	<!-- Menu-bar-only accessory app: no Dock icon, no main window (Decision: LSUIElement). -->
 	<key>LSUIElement</key>

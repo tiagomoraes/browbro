@@ -63,6 +63,8 @@ enum Preferences {
     static let privateWindowsEnabledKey = "privateWindowsEnabled"
     static let privateEnabledTargetsKey = "privateEnabledTargets"
     static let targetQuickKeysKey = "targetQuickKeys"
+    static let openInCurrentSpaceKey = "openInCurrentSpace"
+    static let currentDisplayOnlyKey = "currentDisplayOnly"
 
     /// Pre-highlight whatever you picked last time.
     static var rememberLast: Bool {
@@ -124,6 +126,18 @@ enum Preferences {
     static var targetQuickKeys: [String: String] {
         get { UserDefaults.standard.dictionary(forKey: targetQuickKeysKey) as? [String: String] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: targetQuickKeysKey) }
+    }
+
+    /// Open the link in a window on a visible Space, so macOS does not switch
+    /// Spaces. Off by default; a saved choice stays.
+    static var openInCurrentSpace: Bool {
+        UserDefaults.standard.bool(forKey: openInCurrentSpaceKey)
+    }
+
+    /// Limit `openInCurrentSpace` to the display of the frontmost window.
+    /// Asks for Automation when turned on. Off by default.
+    static var currentDisplayOnly: Bool {
+        UserDefaults.standard.bool(forKey: currentDisplayOnlyKey)
     }
 }
 
