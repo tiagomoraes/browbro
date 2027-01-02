@@ -16,13 +16,12 @@ if (debug && window === window.top) {
   });
 }
 // The page can send browbro:open, call window.open or a.click() at any time, but it cannot make a
-// trusted click or user activation. So a link is taken only during a real click, once (takeGesture).
+// trusted click or key press, or user activation. So a link is taken only during a real click
+// (or Enter on a link), once (takeGesture).
 // A click in a same-origin child frame also counts for its ancestors: their handlers can open its links.
 // The key is a property of this isolated world: page scripts cannot see or set it.
 const GESTURE = "browbroGesture";
-function onTrustedClick(e) {
-  if (!e.isTrusted || e.button > 1) return;
-  const gesture = { at: Date.now(), used: false };
+function setGesture(gesture) {
   for (let w = window; ; w = w.parent) {
     try {
       w[GESTURE] = gesture;
@@ -32,9 +31,28 @@ function onTrustedClick(e) {
     if (w === w.parent) break;
   }
 }
+function onTrustedClick(e) {
+  if (!e.isTrusted || e.button > 1) return;
+  // The click that the browser makes for Enter on a link (detail 0) belongs to that key press.
+  if (e.detail === 0 && window[GESTURE]?.pressing) return;
+  setGesture({ at: Date.now(), used: false });
+}
+// No URL, no navigation: <a> with no href attribute, or an SVG link with an empty href.
+const isLink = (n) => (n instanceof SVGAElement ? !!n.href.baseVal : n instanceof HTMLAnchorElement && n.hasAttribute("href"));
+// Enter on a focused link is a click: the page can handle the key itself and open the link with no click event.
+// Not a repeat, not during IME composition, not with Alt (Alt-click downloads), not in an editor.
+function onTrustedEnter(e) {
+  const t = e.composedPath()[0];
+  if (!e.isTrusted || e.key !== "Enter" || e.repeat || e.isComposing || e.keyCode === 229 || e.altKey) return;
+  if (!isLink(t) || t.isContentEditable) return;
+  const gesture = { at: Date.now(), used: false, pressing: true };
+  setGesture(gesture);
+  setTimeout(() => (gesture.pressing = false)); // The browser's click comes during the keydown.
+}
 // Capture phase on window: before the page's own handlers.
 addEventListener("click", onTrustedClick, true);
 addEventListener("auxclick", onTrustedClick, true);
+addEventListener("keydown", onTrustedEnter, true);
 const take = () => takeGesture(window[GESTURE], navigator.userActivation.isActive, Date.now());
 
 // `from` has the rel and referrerPolicy of the original link.
@@ -65,8 +83,7 @@ function handOff(link, from) {
 function onClick(e) {
   if (!appWindow.matches || e.defaultPrevented) return;
   const a = e.composedPath().find((n) => n instanceof HTMLAnchorElement || n instanceof SVGAElement);
-  // No URL, no navigation: <a> with no href attribute, or an SVG link with an empty href.
-  if (!a || (a instanceof SVGAElement ? !a.href.baseVal : !a.hasAttribute("href"))) return;
+  if (!a || !isLink(a)) return;
   let href = a.href;
   if (a instanceof SVGAElement) {
     try {

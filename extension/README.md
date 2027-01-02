@@ -16,16 +16,19 @@ window-controls-overlay). It catches:
   `<meta http-equiv="refresh">` or a `location` change), as Closure's `goog.window.open` does
   for `noreferrer` links (Gmail).
 
-It takes a link only during a real click (mouse, or Enter on a link), and at most one link
-per click: the browser must report user activation (`navigator.userActivation.isActive`), and
-the click must be a trusted event in that frame or in a same-origin child frame, at most 5 s
-old. Anything else (a page script with no click, a second link from the same click) is left to
-the browser, with its popup blocker. A blank tab that the page fills in later uses the click when
-it opens; its first URL then goes to BrowBro, even after 5 s. The browser allows the real tab
-only during the click (about 5 s), so if no URL came 4 s after the click, the real tab opens in
-the browser; a later URL still goes to BrowBro and closes it. A closed tab sends nothing. A link
-with no URL (an `<a>` with no `href`) is left to the browser. A written meta refresh counts only if the browser's parser sees a
-real `<meta http-equiv="refresh">`.
+It takes a link only during a real click (mouse, or Enter on a link), and at most one link per
+click: the browser must report user activation (`navigator.userActivation.isActive`), and the
+click must be a trusted event in that frame or in a same-origin child frame, at most 5 s old.
+Anything else (a page script with no click, a second link from the same click) is left to the
+browser, with its popup blocker. Enter on a focused link counts as a click, also when the page
+handles the key itself: not a key repeat, not during IME composition, not with Alt, and not in a
+text field or other editor. A script `click()` on a new-tab link that is not in the document
+goes through the same check as `window.open`. A blank tab that the page fills in later uses the
+click when it opens; its first URL then goes to BrowBro, even after 5 s. The browser allows the
+real tab only during the click (about 5 s), so if no URL came 4 s after the click, the real tab
+opens in the browser; a later URL still goes to BrowBro and closes it. A closed tab sends
+nothing. A link with no URL (an `<a>` with no `href`) is left to the browser. A written meta
+refresh counts only if the browser's parser sees a real `<meta http-equiv="refresh">`.
 
 When BrowBro does not answer, the browser opens the link as it does without the extension.
 

@@ -175,10 +175,22 @@ async function click(x, y, { button = "left", modifiers = 0 } = {}) {
   await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button, buttons: 0, clickCount: 1, modifiers }, page);
 }
 const at = { blank: [100, 25], plain: [100, 65], btn: [100, 105], sentinel: [100, 145], text: [100, 185], frame: [100, 225] };
-async function key(k, code, keyCode, text) {
-  await send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: keyCode, text }, page);
-  await send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: keyCode }, page);
+// `repeats`: extra keyDown events with autoRepeat, as a held-down key sends.
+async function key(k, code, keyCode, text, { modifiers = 0, repeats = 0 } = {}) {
+  const down = { type: "keyDown", key: k, code, windowsVirtualKeyCode: keyCode, text, modifiers };
+  await send("Input.dispatchKeyEvent", down, page);
+  for (let i = 0; i < repeats; i++) await send("Input.dispatchKeyEvent", { ...down, autoRepeat: true }, page);
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: keyCode, modifiers }, page);
 }
+const enter = (options) => key("Enter", "Enter", 13, "\r", options);
+// Focuses the element with this id and presses Enter on it.
+const enterOn = async (id, options) => {
+  await evaluate(`document.getElementById(${JSON.stringify(id)}).focus()`);
+  await enter(options);
+};
+// The page handles Enter on an element itself, with no click: `body` runs in the handler of `type`.
+const onEnter = (id, type, body) => evaluate(`document.getElementById(${JSON.stringify(id)}).addEventListener("keydown", (e) => e.key === "Enter" && e.preventDefault());
+  document.getElementById(${JSON.stringify(id)}).addEventListener(${JSON.stringify(type)}, (e) => { if (e.key !== "Enter") return; e.preventDefault(); const a = e.currentTarget; ${body} })`);
 // A real click on a _blank link that the extension takes. Once it is in the log, anything
 // the case itself made the extension take is in the log before it.
 let sentinels = 0;
@@ -238,6 +250,108 @@ await test("Enter on a focused _blank link", async () => {
   await evaluate(`document.getElementById("blank").focus()`);
   await key("Enter", "Enter", 13, "\r");
 }, ["https://ok.example/blank"]);
+// A page that handles Enter on a link itself (no click event), as Gmail may do.
+await test("Enter: the page's keydown handler calls window.open(url)", async () => {
+  await onEnter("blank", "keydown", `open(a.href, "_blank")`);
+  await enterOn("blank");
+}, ["https://ok.example/blank"]);
+await test("Enter: the page's keydown handler fills a held blank tab", async () => {
+  await onEnter("blank", "keydown", `const w = open("", "_blank"); w.location.href = "https://ok.example/key-held"`);
+  await enterOn("blank");
+}, ["https://ok.example/key-held"]);
+await test("Enter: the page's keydown handler calls a.click()", async () => {
+  await onEnter("blank", "keydown", `a.click()`);
+  await enterOn("blank");
+}, ["https://ok.example/blank"]);
+await test("Enter: the page's keyup handler calls window.open(url)", async () => {
+  await onEnter("blank", "keyup", `open(a.href, "_blank")`);
+  await enterOn("blank");
+}, ["https://ok.example/blank"]);
+await test("Enter: the page's keypress handler calls window.open(url)", async () => {
+  await evaluate(`document.getElementById("blank").addEventListener("keypress", (e) => { if (e.key === "Enter") { e.preventDefault(); open(e.currentTarget.href, "_blank"); } })`);
+  await enterOn("blank");
+}, ["https://ok.example/blank"]);
+// A script click on a link that is not in the document: no listener sees its click event.
+const detached = (url) => `const d = document.createElement("a"); d.href = ${JSON.stringify(url)}; d.target = "_blank"; d.rel = "noreferrer"; d.click();`;
+await test("detached link: the click handler calls click() on it", async () => {
+  await onButton(detached("https://ok.example/detached"));
+  await click(...at.btn);
+}, ["https://ok.example/detached"]);
+await test("detached link: the page's Enter keydown handler calls click() on it", async () => {
+  await onEnter("blank", "keydown", detached("https://ok.example/detached-key"));
+  await enterOn("blank");
+}, ["https://ok.example/detached-key"]);
+await test("detached link: one click gives one link", async () => {
+  await onButton(`open("https://ok.example/first", "_blank"); ${detached("https://attack.example/detached-second")}`);
+  await click(...at.btn);
+}, ["https://ok.example/first"], { browserOpens: "https://attack.example/detached-second" });
+await test("no click: click() on a detached link", js(detached("https://attack.example/detached")), []);
+// Enter counts once per press, only on a link, only as a real key.
+await test("Enter: the page opens a link and the browser clicks it too, one link", async () => {
+  await evaluate(`document.getElementById("blank").addEventListener("keydown", (e) => e.key === "Enter" && open("https://ok.example/key-first", "_blank"))`);
+  await enterOn("blank");
+}, ["https://ok.example/key-first"], { browserOpens: "https://ok.example/blank" });
+await test("Enter: held down (key repeat), one link for the press", async () => {
+  await evaluate(`let n = 0; document.getElementById("blank").addEventListener("keydown", (e) => { if (e.key !== "Enter") return; e.preventDefault(); open("https://ok.example/repeat-" + ++n, "_blank"); })`);
+  await enterOn("blank", { repeats: 3 });
+}, ["https://ok.example/repeat-1"]);
+await test("Enter on a link, then Space on a button: the button's click counts", async () => {
+  await onButton(`open("https://ok.example/space-button", "_blank")`);
+  await enterOn("blank");
+  await waitTaken("https://ok.example/blank");
+  await evaluate("new Promise((r) => setTimeout(r, 100))");
+  await evaluate(`document.getElementById("btn").focus()`);
+  await key(" ", "Space", 32, " ");
+}, ["https://ok.example/blank", "https://ok.example/space-button"]);
+await test("Enter: Cmd-Enter on a link counts", async () => {
+  await onEnter("blank", "keydown", `open(a.href, "_blank")`);
+  await enterOn("blank", { modifiers: 4 });
+}, ["https://ok.example/blank"]);
+await test("Enter: Alt-Enter on a link does not count", async () => {
+  await onEnter("blank", "keydown", `open("https://attack.example/alt-enter", "_blank")`);
+  await enterOn("blank", { modifiers: 1 });
+}, []);
+// Each editor: the page's keydown handler on the document opens a link on Enter.
+const enterIn = (html, focus) => async () => {
+  await evaluate(`document.body.insertAdjacentHTML("beforeend", ${JSON.stringify(html)});
+    document.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); open("https://attack.example/editor", "_blank"); } });
+    const el = document.querySelector(${JSON.stringify(focus)}); el.focus();
+    const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r);`);
+  await enter();
+};
+await test("Enter in a text field: nothing", enterIn(`<input id=ed>`, "#ed"), []);
+await test("Enter in a textarea: nothing", enterIn(`<textarea id=ed></textarea>`, "#ed"), []);
+await test("Enter in a contenteditable that contains a link: nothing", enterIn(`<div id=ed contenteditable>x <a id=in href="https://ok.example/in">in</a></div>`, "#ed"), []);
+await test("Enter on a link inside a contenteditable: nothing", enterIn(`<div contenteditable><a id=in href="https://ok.example/in" tabindex=0>in</a></div>`, "#in"), []);
+await test("Enter in a text field inside a link: nothing", enterIn(`<a href="https://ok.example/wrap"><input id=ed></a>`, "#ed"), []);
+await test("Enter on a button: nothing", async () => {
+  await onEnter("btn", "keydown", `open("https://attack.example/button", "_blank")`);
+  await enterOn("btn");
+}, []);
+await test("Enter on a focusable element that is not a link: nothing", enterIn(`<div id=ed tabindex=0>div</div>`, "#ed"), []);
+await test("Enter on an anchor with no href: nothing", async () => {
+  await evaluate(`document.getElementById("sentinel").tabIndex = 0`);
+  await onEnter("sentinel", "keydown", `open("https://attack.example/no-href", "_blank")`);
+  await enterOn("sentinel");
+  await evaluate(`document.getElementById("sentinel").replaceWith(document.getElementById("sentinel").cloneNode())`); // Drops the handler.
+}, []);
+await test("Space on a link: nothing", async () => {
+  await evaluate(`document.getElementById("blank").addEventListener("keydown", (e) => { e.preventDefault(); open("https://attack.example/space", "_blank"); })`);
+  await evaluate(`document.getElementById("blank").focus()`);
+  await key(" ", "Space", 32, " ");
+}, []);
+await test("Enter during IME composition (key code 229) on a link: nothing", async () => {
+  await onEnter("blank", "keydown", `open("https://attack.example/ime", "_blank")`);
+  await evaluate(`document.getElementById("blank").focus()`);
+  await key("Enter", "Enter", 229, "\r");
+}, []);
+await test("no click: a forged Enter keydown on a link, after typing", async () => {
+  await evaluate(`document.getElementById("text").focus()`);
+  await key("a", "KeyA", 65, "a");
+  await evaluate(`const a = document.getElementById("blank"); a.focus();
+    a.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
+    void open("https://attack.example/forged-enter", "_blank")`);
+}, []);
 await test("middle click on a link", () => click(...at.plain, { button: "middle" }), [`${origin}/same`]);
 await test("Cmd-click on a link", () => click(...at.plain, { modifiers: 4 }), [`${origin}/same`]);
 await test("two links from one click: BrowBro takes the first, the browser opens the second", async () => {

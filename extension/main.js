@@ -115,6 +115,15 @@
       hold = JSON.parse(e.detail);
     } catch {}
   });
+  // A script click on a new-tab link that is not in the document: no listener sees its click event,
+  // so it is asked like window.open. Other links keep the browser's click.
+  const click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () {
+    const url = this.href;
+    const asked = !this.isConnected && this.hasAttribute("href") && !this.hasAttribute("download") && url !== "about:blank" &&
+      this.target.toLowerCase() === "_blank" && ask(url, "_blank", /noreferrer/i.test(this.rel) ? "noreferrer" : "");
+    if (!asked) return click.call(this);
+  };
   window.open = function (url, target, features) {
     const args = [String(url ?? ""), String(target ?? ""), String(features ?? "")];
     hold = null;
