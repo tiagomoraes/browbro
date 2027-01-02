@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "BrowBro App Links",
+  "version": "0.1.0",
+  "description": "Sends links that leave an installed web app window to BrowBro.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsHhX4gRjo1Bk+vOjwinYp1RV/iuq0euBFBlmLPbVkZioQAPJJj4vUCrpqa9DaJGJzLJG7LkK+L26vdKZQQK9Kqqiky9XINNh1hzYUopwopptUldTSfCdl5yc6mESiQt+lBjn8oquFJgDfxhaeqaRL9dlvSsZjSZ8HT6EPlrPClELuWAoHbcps5TzVdjf+Gg/B20fEdCPGFS3/ag9Af6eTPvx1yS0m1w9W56mGEMitYwvHnZ7ly/dNGHos6UZmMqYy+sPuHj3LKelGfLL+E4ui0xLmZaj0hUoOk/HUJrzbo76nWWb/3J0XkRO1rCDgea9DT9m5f2vGew2W2WNfIB/ewIDAQAB",
+  "minimum_chrome_version": "111",
+  "permissions": ["nativeMessaging"],
+  "action": { "default_title": "BrowBro App Links" },
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["main.js"],
+      "world": "MAIN",
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["debug.js", "decide.js", "content.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
+    }
+  ]
+}

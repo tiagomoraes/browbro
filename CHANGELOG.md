@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Links from web app windows.** Chrome and Brave send links clicked in an installed web app
+  (PWA) window straight to their own last-used window, so BrowBro never sees them. The new
+  "BrowBro App Links" browser extension (`extension/`) catches those links and hands them to
+  BrowBro, during a real click and one link per click. Turn on **Settings → Web app links**
+  (off by default) to register its native messaging host for Chrome, Brave, Edge and Vivaldi.
+  Load the extension unpacked; see `extension/README.md`. Direct build only.
+
 ## [0.1.9] - 2026-12-29
 
 ### Added

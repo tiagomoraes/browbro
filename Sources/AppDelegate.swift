@@ -57,6 +57,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // build does not ship Sparkle (guideline 2.4.5(vii)).
         _ = UpdaterController.shared
         #endif
+        #if !APPSTORE
+        // Writes or removes the native host manifest for extension/, per Settings → Web app links.
+        LinkHostInstaller.sync()
+        #endif
 
         // Guided first run: transparent, reversible default-browser takeover.
         if !Preferences.hasCompletedOnboarding {

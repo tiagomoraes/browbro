@@ -61,6 +61,7 @@ enum Preferences {
     static let triggerModifierKey = "triggerModifier"
     static let defaultTargetKey = "defaultTargetID"
     static let privateWindowsEnabledKey = "privateWindowsEnabled"
+    static let webAppLinksKey = "webAppLinks"
     static let privateEnabledTargetsKey = "privateEnabledTargets"
     static let targetQuickKeysKey = "targetQuickKeys"
 
@@ -112,6 +113,13 @@ enum Preferences {
     static var privateWindowsEnabled: Bool {
         get { UserDefaults.standard.bool(forKey: privateWindowsEnabledKey) }
         set { UserDefaults.standard.set(newValue, forKey: privateWindowsEnabledKey) }
+    }
+
+    /// Registers the native messaging host for the "BrowBro App Links"
+    /// extension (`LinkHostInstaller`). Off by default. Direct build only.
+    static var webAppLinks: Bool {
+        get { UserDefaults.standard.bool(forKey: webAppLinksKey) }
+        set { UserDefaults.standard.set(newValue, forKey: webAppLinksKey) }
     }
 
     /// Base-target ids the user opted into a Private Window variant for.
